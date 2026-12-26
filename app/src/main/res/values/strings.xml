@@ -119,7 +119,8 @@
     <string name="wx_typhoon">Typhoon</string>
     <string name="wx_tornado">Tornado</string>
     <string name="wp_live">Moving aerial films. They play while Home is on the top row (either row in two rows) and stop on the frame showing when you go further down to the apps, which stays as the picture; the next film picks up from there.</string>
-    <string name="wp_auto_note">Light taken from the selected app\'s artwork.</string>
+    <string name="wp_auto_title">Focus Stage</string>
+    <string name="wp_auto_note">Dynamic stage above the Dock showing show cards, folder banners, music lyrics, live weather, or app artwork.</string>
     <string name="wp_trending_note">Today\'s trending movies and TV from TMDB, full screen, rotating every 8 seconds. Add your TMDB key on the phone page.</string>
     <string name="wp_screensaver">Screensaver</string>
     <string name="ss_aerial">Aerial</string>

@@ -118,7 +118,8 @@
     <string name="wx_typhoon">台風</string>
     <string name="wx_tornado">竜巻</string>
     <string name="wp_live">空撮ムービー壁紙。最上段で再生され、下のアプリへ移動するとそのフレームで静止します。</string>
-    <string name="wp_auto_note">選択中のアプリアイコンから色調を抽出します。</string>
+    <string name="wp_auto_title">フォーカスステージ</string>
+    <string name="wp_auto_note">選択中のアプリやフォルダに合わせて、作品カード・音楽ステージ・天気・専用背景を上部に表示します。</string>
     <string name="wp_trending_note">TMDB の本日の人気映画・ドラマを 8 秒ごとに全画面で切り替えます。スマホ画面で TMDB Key を設定してください。</string>
     <string name="wp_screensaver">スクリーンセーバー</string>
     <string name="ss_aerial">空撮</string>

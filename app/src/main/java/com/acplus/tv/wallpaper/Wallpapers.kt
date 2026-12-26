@@ -79,7 +79,7 @@ object Wallpapers {
     private val thumbs = HashMap<String, Bitmap>()
 
     var items by mutableStateOf<List<Wallpaper>>(emptyList()); private set
-    var selectedId by mutableStateOf(LIVE); private set
+    var selectedId by mutableStateOf(AUTO); private set
     private var chosenScreensaver by mutableStateOf(ScreensaverMode.Aerial)
 
     val screensaver: ScreensaverMode
@@ -133,10 +133,10 @@ object Wallpapers {
             screenH = (minOf(it.widthPixels, it.heightPixels) * scale).roundToInt()
         }
         selectedId = runCatching {
-            (prefs.getString("selected", LIVE) ?: LIVE).let {
-                if (it.startsWith("daily:") || it.startsWith("grad:") || it.startsWith("photo:") || it == "photos:rotate") LIVE else it
+            (prefs.getString("selected", AUTO) ?: AUTO).let {
+                if (it.startsWith("daily:") || it.startsWith("grad:") || it.startsWith("photo:") || it == "photos:rotate") AUTO else it
             }
-        }.getOrDefault(LIVE)
+        }.getOrDefault(AUTO)
         chosenScreensaver = runCatching { ScreensaverMode.of(prefs.getString("screensaver", null)) }.getOrDefault(ScreensaverMode.Aerial)
         rebuildList()
         scope.launch {
@@ -676,7 +676,7 @@ object Wallpapers {
 
     private fun rebuildList() {
         val zh = Locale.getDefault().language == "zh"
-        val auto = Wallpaper(AUTO, WallpaperKind.Auto, "Top Shelf")
+        val auto = Wallpaper(AUTO, WallpaperKind.Auto, app.getString(R.string.wp_auto_title))
         val live = Wallpaper(LIVE, WallpaperKind.Live, if (zh) "航拍" else "Aerial")
         val trending = Wallpaper(TRENDING, WallpaperKind.Trending, app.getString(R.string.st_hero))
         val films = ScreensaverVideos.all(app)

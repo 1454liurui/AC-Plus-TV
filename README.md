@@ -9,7 +9,7 @@
 **Aerial + CleanYourTV，二合一，一次装好。**
 
 打开电视，先看到想看的；系统臃肿，电视上自己就能瘦。<br>
-无广告、无推荐流，带资深影迷预告片轮播、Top Shelf 订阅卡片、和风天气与内置系统瘦身。
+无广告、无推荐流，带资深影迷预告片轮播、焦点视界 订阅卡片、和风天气与内置系统瘦身。
 
 </div>
 
@@ -31,7 +31,7 @@
 <a href="#致谢"><img alt="鸣谢 Aerial·CleanYourTV" src="https://img.shields.io/badge/%E9%B8%A3%E8%B0%A2-Aerial%C2%B7CleanYourTV-555555?style=flat-square"></a>
 <a href="#开源协议与非商用声明"><img alt="仅限个人非商用" src="https://img.shields.io/badge/%E5%8D%8F%E8%AE%AE-%E4%BB%85%E9%99%90%E4%B8%AA%E4%BA%BA%E9%9D%9E%E5%95%86%E7%94%A8-d93025?style=flat-square"></a>
 
-![AC+ TV Launcher 主屏幕实拍：YouTube Top Shelf 大卡片](screenshot/TopShelf_YouTube_115XR90M2.png)
+![AC+ TV Launcher 主屏幕实拍：YouTube 焦点视界 大卡片](screenshot/TopShelf_YouTube_115XR90M2.png)
 
 *打开电视就是这样：YouTube 订阅卡片在上，玻璃底板在下*
 
@@ -43,7 +43,7 @@
 
 - **A** = **[Aerial](https://github.com/pengchujin/aerial-tv)**：干净的 Apple TV 风格 Android TV 桌面底子
 - **C** = **[CleanYourTV](https://github.com/Gathin23/cleanyourtv)**：按电视型号匹配的内置系统瘦身能力
-- **+** = **两者都没有的独占功能**：资深影迷预告片自动轮播、Top Shelf 订阅大卡片、和风天气页、电视端免电脑一键瘦身等原创体验
+- **+** = **两者都没有的独占功能**：资深影迷预告片自动轮播、焦点视界 订阅大卡片、和风天气页、电视端免电脑一键瘦身等原创体验
 
 ---
 
@@ -61,7 +61,7 @@
 
 > 在手机页填一次 TMDB Key 即可开启。
 
-### 2. 🍎 Top Shelf：把想看的内容直接搬上桌面
+### 2. 🍎 焦点视界：把想看的内容直接搬上桌面
 
 像 Apple TV 一样，聚焦第一排 App 时，上方直接呈现大卡片内容流，不用先进 App 翻找：
 
@@ -69,23 +69,23 @@
 - **哔哩热门 / 虎牙直播 / AfuseKtV**：热门视频、正在开播的直播间与媒体库影视海报直接在桌面浏览
 - **高度自定义**：第一排 App 聚焦背景、App 图标与天气磁贴都支持在手机页随心更换
 
-| ![YouTube Top Shelf 实拍](screenshot/TopShelf_YouTube_115XR90M2.png) | ![哔哩 Top Shelf 实拍](screenshot/TopShelf_%E4%BA%91%E8%A7%86%E5%90%AC%E5%B0%8F%E7%94%B5%E8%A7%86_115XR90M2.png) |
+| ![YouTube 焦点视界 实拍](screenshot/TopShelf_YouTube_115XR90M2.png) | ![哔哩 焦点视界 实拍](screenshot/TopShelf_%E4%BA%91%E8%A7%86%E5%90%AC%E5%B0%8F%E7%94%B5%E8%A7%86_115XR90M2.png) |
 | :---: | :---: |
 | YouTube 订阅 | 哔哩热门 |
-| ![MyBV Top Shelf 实拍](screenshot/TopShelf-MyBV_115XR90M2.png) | ![虎牙 Top Shelf 实拍](screenshot/TopShelf_%E4%BA%91%E8%A7%86%E5%90%AC%E8%99%8E%E7%94%B5%E7%AB%9E_115XR90M2.png) |
+| ![MyBV 焦点视界 实拍](screenshot/TopShelf-MyBV_115XR90M2.png) | ![虎牙 焦点视界 实拍](screenshot/TopShelf_%E4%BA%91%E8%A7%86%E5%90%AC%E8%99%8E%E7%94%B5%E7%AB%9E_115XR90M2.png) |
 | MyBV | 虎牙直播 |
-| ![AfuseKtV Top Shelf 实拍 1](screenshot/TopShelf_AfuseKtV-1_115XR90M2.png) | ![AfuseKtV Top Shelf 实拍 2](screenshot/TopShelf_AfuseKtV-2_115XR90M2.png) |
+| ![AfuseKtV 焦点视界 实拍 1](screenshot/TopShelf_AfuseKtV-1_115XR90M2.png) | ![AfuseKtV 焦点视界 实拍 2](screenshot/TopShelf_AfuseKtV-2_115XR90M2.png) |
 | AfuseKtV（海报墙） | AfuseKtV（详情视图） |
-| ![BrowseHere Top Shelf 实拍](screenshot/TopShelf_BrowseHere_115XR90M2.png) | ![天气 Top Shelf 实拍](screenshot/TopShelf_%E5%A4%A9%E6%B0%94_115XR90M2.png) |
+| ![BrowseHere 焦点视界 实拍](screenshot/TopShelf_BrowseHere_115XR90M2.png) | ![天气 焦点视界 实拍](screenshot/TopShelf_%E5%A4%A9%E6%B0%94_115XR90M2.png) |
 | BrowseHere | 天气卡片 |
 
 ### 3. 🌦️ 和风天气：常驻胶囊 + 全屏天气页
 
-桌面右上角常驻时间与实时天气，点进内置「天气」图标可查看暗色全屏天气页——实时温度、体感、空气质量、天气预警、整点与七天预报、日出日落及生活指数一屏尽览；Top Shelf 模式下也支持直接展开天气大卡片。
+桌面右上角常驻时间与实时天气，点进内置「天气」图标可查看暗色全屏天气页——实时温度、体感、空气质量、天气预警、整点与七天预报、日出日落及生活指数一屏尽览；焦点视界 模式下也支持直接展开天气大卡片。
 
 ![天气 Shelf 实拍：七天预报、空气质量条、日出日落、预警药丸](screenshot/TopShelf_%E5%A4%A9%E6%B0%94_115XR90M2.png)
 
-<p align="center"><em>Top Shelf 模式下的天气 Shelf：七天预报在上，空气质量条在下，Dock 留在下面、内容避开它</em></p>
+<p align="center"><em>焦点视界 模式下的天气 Shelf：七天预报在上，空气质量条在下，Dock 留在下面、内容避开它</em></p>
 
 ### 4. 🧹 系统瘦身：电视上直接做，不碰电脑
 
@@ -142,7 +142,7 @@ Aerial 那套：航拍片单每天现拉新目录；屏保支持航拍、我的�
 |  | AC+ TV Launcher（我们） | Aerial | CleanYourTV |
 |---|---|---|---|
 | **资深影迷轮播 + 预告片自动播** | ✅ | ❌ | ❌ |
-| **Top Shelf 自定义内容卡片** | ✅ | ❌ | ❌ |
+| **焦点视界 自定义内容卡片** | ✅ | ❌ | ❌ |
 | **和风天气 + 内置天气页** | ✅ | ✅（自带天气源） | 插件提供 |
 | **系统瘦身（电视上直接做）** | ✅ | ❌ | ✅（独立 App） |
 | **电视桌面 + 屏保** | ✅ | ✅ | ✅ |

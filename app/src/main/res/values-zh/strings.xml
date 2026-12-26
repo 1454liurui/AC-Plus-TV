@@ -119,7 +119,8 @@
     <string name="wx_typhoon">台风</string>
     <string name="wx_tornado">龙卷风</string>
     <string name="wp_live">动态航拍。在主屏幕第一排（双排时前两排）一直播放，再往下进入其余 App 时停在当前画面并留作壁纸，下次从这一帧接着播。</string>
-    <string name="wp_auto_note">取所选 App 图片里的颜色做背景。</string>
+    <string name="wp_auto_title">焦点视界</string>
+    <string name="wp_auto_note">焦点停在第一排应用或文件夹时，上方展示专属视界、节目卡片、音乐舞台或实时天气。</string>
     <string name="wp_trending_note">资深影迷：TMDB 今日热门电影和电视剧，全屏轮播，8 秒换一张。TMDB Key 在手机页输入。</string>
     <string name="wp_screensaver">屏幕保护程序</string>
     <string name="ss_aerial">航拍</string>

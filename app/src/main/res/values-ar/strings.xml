@@ -118,7 +118,8 @@
     <string name="wx_typhoon">إعصار</string>
     <string name="wx_tornado">إعصار قمعي</string>
     <string name="wp_live">مقاطع جوية متحركة تعمل في الصف العلوي وتتوقف عند النزول للتطبيقات.</string>
-    <string name="wp_auto_note">إضاءة خلفية مستوحاة من أيقونة التطبيق المحدد.</string>
+    <string name="wp_auto_title">منصة التركيز</string>
+    <string name="wp_auto_note">منصة ديناميكية تعرض بطاقات المحتوى أو عروض المجلد أو مسرح الموسيقى أو الطقس المباشر للتطبيق المحدد.</string>
     <string name="wp_trending_note">أبرز أفلام ومسلسلات TMDB اليوم بملء الشاشة كل 8 ثوانٍ. أضف مفتاح TMDB من صفحة الهاتف.</string>
     <string name="wp_screensaver">شاشة التوقف</string>
     <string name="ss_aerial">جوي</string>
