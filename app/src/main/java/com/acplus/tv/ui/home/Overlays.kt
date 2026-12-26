@@ -252,7 +252,7 @@ fun AppMenu(
                                 // Synthetic built-in tiles have no real package: App Info would open
                                 // system settings for a package that does not exist.
                                 val isSynthetic = shownApp.key == WEATHER_TILE_KEY || shownApp.key == STORE_TILE_KEY
-                                if (shownApp.key == STORE_TILE_KEY || shownApp.packageName in com.acplus.tv.store.QuickStore.storePackages) {
+                                if (shownApp.key == STORE_TILE_KEY || (shownApp.shortcut == null && !isSynthetic)) {
                                     MenuRow(Glyph.Shield, stringResource(R.string.menu_grant_install), { onGrantInstall(shownApp.key) })
                                 }
                                 if (shownApp.shortcut == null && !isSynthetic) MenuRow(Glyph.Info, stringResource(R.string.menu_info), { onInfo(shownApp.key) })

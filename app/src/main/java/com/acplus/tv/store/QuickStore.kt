@@ -113,8 +113,6 @@ object QuickStore {
     val apps: List<StoreAppSpec>
         get() = if (com.acplus.tv.settings.AerialSettings.isChinaMode) chinaApps else globalApps
 
-    val storePackages: Set<String> = (globalApps + chinaApps).mapTo(HashSet()) { it.packageName } + setOf("app.yecao", "xc.helper")
-
     val icons = mutableStateMapOf<String, Bitmap>()
     val officialVersions = mutableStateMapOf<String, String>()
     val installedVersions = mutableStateMapOf<String, String?>()
@@ -139,6 +137,7 @@ object QuickStore {
 
     fun refresh(context: Context) {
         val app = context.applicationContext
+        com.acplus.tv.LocalAdbGrants.ensureSelfInstallPermissionSilently(app)
         val pm = app.packageManager
         for (spec in apps) {
             val info = runCatching { pm.getPackageInfo(spec.packageName, 0) }.getOrNull()

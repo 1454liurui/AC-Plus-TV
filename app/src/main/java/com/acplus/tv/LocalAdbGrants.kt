@@ -166,6 +166,32 @@ object LocalAdbGrants {
     fun runShellSync(context: Context, command: String): String =
         Adb.connect(context.applicationContext, 8_000) {}.use { it.shell(command) }
 
+    private val selfInstallGrantAttempted = AtomicBoolean(false)
+
+    /**
+     * Silently grants REQUEST_INSTALL_PACKAGES to AC+ itself via local ADB when missing,
+     * so built-in App Store / in-app updates work without manual Settings prompts.
+     */
+    fun ensureSelfInstallPermissionSilently(context: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val app = context.applicationContext
+        if (app.packageManager.canRequestPackageInstalls()) return
+        if (!selfInstallGrantAttempted.compareAndSet(false, true)) return
+        val pkg = app.packageName
+        Thread({
+            runCatching {
+                Adb.connect(app, 6_000) {}.use { adb ->
+                    adb.shell("appops set $pkg REQUEST_INSTALL_PACKAGES allow")
+                    adb.shell("appops set $pkg ACCESS_RESTRICTED_SETTINGS allow")
+                    Log.i(TAG, "silently granted REQUEST_INSTALL_PACKAGES to $pkg")
+                }
+            }.onFailure {
+                selfInstallGrantAttempted.set(false)
+                Log.d(TAG, "silent self install-permission grant skipped: ${it.message}")
+            }
+        }, "acplus-self-install-grant").start()
+    }
+
     fun grantInstallPermission(
         context: Context,
         targetPkg: String = context.packageName,
@@ -205,6 +231,7 @@ object LocalAdbGrants {
             onWaiting = onWaiting,
             action = { adb, pkg ->
                 adb.shell("appops set $pkg ACCESS_RESTRICTED_SETTINGS allow")
+                adb.shell("appops set $pkg REQUEST_INSTALL_PACKAGES allow")
                 // 1. 设为默认主屏幕（仅标准版；NoHome 版无 HOME 声明，跳过）
                 val vendor = detectVendor()
                 if (BuildConfig.FLAVOR == "standard") {
