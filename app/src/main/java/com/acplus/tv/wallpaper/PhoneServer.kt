@@ -31,6 +31,7 @@ import com.acplus.tv.settings.FocusStyle
 import com.acplus.tv.Config
 import com.acplus.tv.R
 import com.acplus.tv.SystemSlimmingActivity
+import com.acplus.tv.SMART_HOME_TILE_KEY
 import com.acplus.tv.STORE_TILE_KEY
 import com.acplus.tv.WEATHER_TILE_KEY
 import com.acplus.tv.tmdb.TmdbTrending
@@ -275,6 +276,33 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val (ok, msg) = com.acplus.tv.WirelessAdb.pair(context.applicationContext, port, code)
                     json(JSONObject().put("ok", ok).put("message", msg))
                 }
+                session.method == Method.POST && path == "/api/smarthome" -> {
+                    val f = form(session)
+                    val pinned = f["pinnedIds"]?.let { raw ->
+                        raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                    }
+                    onMain {
+                        com.acplus.tv.smarthome.HomeAssistant.update(
+                            url = f["url"],
+                            token = f["token"]?.takeIf { it.isNotBlank() },
+                            cameraId = f["cameraId"],
+                            pinnedIds = pinned,
+                        )
+                    }
+                    json(state())
+                }
+                session.method == Method.POST && path == "/api/smarthome/test" -> {
+                    val f = form(session)
+                    val testUrl = f["url"]?.takeIf { it.isNotBlank() } ?: com.acplus.tv.smarthome.HomeAssistant.url
+                    val testToken = f["token"]?.takeIf { it.isNotBlank() } ?: com.acplus.tv.smarthome.HomeAssistant.token
+                    val (ok, msg) = com.acplus.tv.smarthome.HomeAssistant.testConnectionSync(testUrl, testToken)
+                    if (ok) {
+                        onMain {
+                            com.acplus.tv.smarthome.HomeAssistant.update(url = testUrl, token = testToken)
+                        }
+                    }
+                    json(JSONObject().put("ok", ok).put("message", msg))
+                }
                 else -> text(Response.Status.NOT_FOUND, "Not found")
             }
         }.getOrElse {
@@ -393,6 +421,20 @@ class PhoneServer private constructor(private val context: Context, private val 
             })
             .put("regionMode", AerialSettings.regionMode.key)
             .put("biliLoggedIn", com.acplus.tv.settings.BilibiliLogin.loggedIn)
+            .put("smarthome", JSONObject().apply {
+                fun mask(s: String) = if (s.isEmpty()) "" else if (s.length <= 6) "••••" else "••••" + s.takeLast(6)
+                val ha = com.acplus.tv.smarthome.HomeAssistant
+                put("url", ha.url)
+                put("tokenSet", ha.token.isNotBlank())
+                put("tokenMasked", mask(ha.token))
+                put("connected", ha.connected)
+                put("lastError", ha.lastError)
+                put("cameraId", ha.cameraId)
+                put("pinnedIds", ha.pinnedIds.joinToString(","))
+                put("cameras", JSONArray().apply {
+                    ha.cameras.forEach { put(JSONObject().put("id", it.entityId).put("name", it.name)) }
+                })
+            })
             .put("slimming", JSONObject().apply {
                 val slim = Config.prefs(context)
                 put("label", slim.getString(SystemSlimmingActivity.KEY_LABEL, "") ?: "")
@@ -447,7 +489,7 @@ class PhoneServer private constructor(private val context: Context, private val 
     // The weather tile is synthetic: it lives only in AppCatalog.home, never
     // in loaded or pinnedSources, so installed() refuses it. The three icon
     // endpoints below accept it as well; every other endpoint keeps installed().
-    private fun iconTarget(pkg: String) = installed(pkg) || pkg == WEATHER_TILE_KEY || pkg == STORE_TILE_KEY
+    private fun iconTarget(pkg: String) = installed(pkg) || pkg == WEATHER_TILE_KEY || pkg == STORE_TILE_KEY || pkg == SMART_HOME_TILE_KEY
 
     private fun tile(pkg: String, own: Boolean = false): Response {
         val app = (AppCatalog.pinnedSources + AppCatalog.loaded + AppCatalog.folders + AppCatalog.home + AppCatalog.hiddenApps).firstOrNull { it.key == pkg } ?: return text(Response.Status.NOT_FOUND, "")
@@ -473,6 +515,12 @@ class PhoneServer private constructor(private val context: Context, private val 
                     android.graphics.drawable.BitmapDrawable(
                         android.content.res.Resources.getSystem(),
                         com.acplus.tv.store.QuickStore.buildStoreTileBanner(TileArtFactory.W, TileArtFactory.H),
+                    )
+                )
+                pkg == SMART_HOME_TILE_KEY -> TileArtFactory.fromBanner(
+                    android.graphics.drawable.BitmapDrawable(
+                        android.content.res.Resources.getSystem(),
+                        com.acplus.tv.smarthome.HomeAssistant.buildSmartHomeTileBanner(TileArtFactory.W, TileArtFactory.H),
                     )
                 )
                 isApp && (own || library) -> AppCatalog.ownArt(context, app) ?: app.art

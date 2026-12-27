@@ -83,6 +83,24 @@ object Sounds {
 
     fun back() = play(if (Build.VERSION.SDK_INT >= 33) AudioManager.FX_BACK else AudioManager.FX_KEY_CLICK, Kind.Back)
 
+    /** Distinct crisp ON vs soft OFF feedback for smart-home switches and toggles. */
+    fun toggle(turningOn: Boolean) {
+        when (AerialSettings.uiSounds) {
+            UiSounds.Off -> Unit
+            UiSounds.Tv -> playTvEffect(
+                if (turningOn) AudioManager.FX_KEY_CLICK
+                else if (Build.VERSION.SDK_INT >= 33) AudioManager.FX_BACK else AudioManager.FX_KEY_CLICK,
+            )
+            UiSounds.AcPlus -> {
+                val p = ownPool() ?: return
+                val id = if (turningOn) select else back
+                val rate = if (turningOn) 1.06f else 0.94f
+                val vol = if (turningOn) 1f else 0.88f
+                if (id != 0) p.play(id, vol, vol, 1, 0, rate)
+            }
+        }
+    }
+
     fun step() = play(lastMove, Kind.Move)
 
     private enum class Kind { Move, Select, Back, Limit }

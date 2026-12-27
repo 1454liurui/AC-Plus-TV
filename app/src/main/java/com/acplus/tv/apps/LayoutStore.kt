@@ -3,6 +3,7 @@ package com.acplus.tv.apps
 import android.content.Context
 import androidx.core.content.edit
 import com.acplus.tv.R
+import com.acplus.tv.SMART_HOME_TILE_KEY
 import com.acplus.tv.STORE_TILE_KEY
 import com.acplus.tv.WEATHER_TILE_KEY
 import com.acplus.tv.settings.AerialSettings
@@ -29,7 +30,7 @@ class LayoutStore(context: Context) {
 
     fun arrange(all: List<AppEntry>, folderTile: (Folder, List<AppEntry>) -> AppEntry): Arrangement {
         val byKey = all.associateBy { it.key }
-        val builtIns = setOf(WEATHER_TILE_KEY, STORE_TILE_KEY, "com.acplus.tv.voice")
+        val builtIns = setOf(WEATHER_TILE_KEY, STORE_TILE_KEY, SMART_HOME_TILE_KEY)
         val hasRealApps = all.any { it.source == null && it.folder == null && it.key !in builtIns }
         if (!initialized) {
             if (!hasRealApps) {
@@ -216,6 +217,7 @@ private object Defaults {
     private val preferred = listOf(
         "com.acplus.tv.weather",
         "com.acplus.tv.store",
+        "com.acplus.tv.smarthome",
         "com.ktcp.video",
         "com.gitvdemo.video",
         "com.cibn.tv",

@@ -445,6 +445,28 @@
   <p class="foot" id="wxQwHostLink" hidden><a class="link" href="https://console.qweather.com/setting" target="_blank" rel="noopener" data-i18n="wx_qw_host_link"></a></p>
   <p class="foot" id="wxQwCredit" hidden data-i18n="wx_qw_credit"></p>
 
+  <h2>AC 家（Home Assistant）</h2>
+  <div class="list">
+    <form class="item field" id="haForm">
+      <input id="haUrl" type="text" placeholder="HA 地址或 IP（如 192.168.100.157:8123）" autocomplete="off">
+      <input id="haToken" type="password" placeholder="长期访问令牌（Long-Lived Token）" autocomplete="off">
+      <button class="link" type="submit">连接</button>
+    </form>
+    <div class="item" id="haCameraRow" hidden>
+      <span class="txt">焦点视界预览摄像头</span>
+      <span class="val" id="haCameraName">自动选择</span>
+      <svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg>
+      <select id="haCameraSelect">
+        <option value="">自动选择</option>
+      </select>
+    </div>
+    <form class="item field" id="haPinnedForm">
+      <input id="haPinned" type="text" placeholder="可选：焦点视界固定实体 ID（逗号分隔，留空自动精选）" autocomplete="off">
+      <button class="link" type="submit">保存</button>
+    </form>
+  </div>
+  <p class="foot" id="haStatusFoot">在 Home Assistant 左下角头像 → 安全性 → 创建「长期访问令牌」粘贴到上方。连接后可在桌面「AC 家」焦点视界直接控制米家 / HomeKit 设备并预览实时摄像头。</p>
+
   <h2 data-i18n="this_tv"></h2>
   <div class="list">
     <div class="item"><span class="txt" data-i18n="tv_model"></span><span class="val">{{DEVICE}}</span></div>
@@ -2040,6 +2062,25 @@ function renderMore() {
     b.onclick = async () => { try { take(await api('api/weather/auto', {})); toast(t('toast_auto')); } catch (e) { toast(t('toast_set_fail')); } };
     hint.append(b);
   } else hint.textContent = w.place ? t('wx_guessed', { place: w.place }) : t('wx_none');
+  const ha = state.smarthome || {};
+  if (document.activeElement !== $('#haUrl')) $('#haUrl').value = ha.url || '';
+  $('#haToken').placeholder = ha.tokenSet ? ('令牌已配置 ' + (ha.tokenMasked || '')) : '长期访问令牌（Long-Lived Token）';
+  if (document.activeElement !== $('#haPinned')) $('#haPinned').value = ha.pinnedIds || '';
+  const cams = ha.cameras || [];
+  $('#haCameraRow').hidden = cams.length === 0;
+  if (cams.length > 0) {
+    const sel = $('#haCameraSelect');
+    const cur = ha.cameraId || '';
+    sel.innerHTML = '<option value="">自动选择</option>' + cams.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+    sel.value = cur;
+    const picked = cams.find(c => c.id === cur);
+    $('#haCameraName').textContent = picked ? picked.name : '自动选择';
+  }
+  if (ha.connected) {
+    $('#haStatusFoot').textContent = '已连接到 Home Assistant（' + (ha.url || '') + '）。在桌面焦点停在「AC 家」即可查看实时状态与快捷开关。';
+  } else if (ha.lastError) {
+    $('#haStatusFoot').textContent = '连接异常：' + ha.lastError;
+  }
 }
 function renderSlimming() {
   const sl = state.slimming || {};
@@ -2078,6 +2119,28 @@ $('#slimCmdMacCopy').onclick = () => toast(t(copyEl($('#slimCmdMac')) ? 'toast_c
 $('#slimCmdWinCopy').onclick = () => toast(t(copyEl($('#slimCmdWin')) ? 'toast_copied' : 'toast_copy_manual'));
 $('#slimRefreshBtn').onclick = async () => {
   try { take(await api('api/slimming/refresh', {})); toast(t('toast_tv_updated')); } catch (e) { toast(t('toast_set_fail')); }
+};
+$('#haForm').onsubmit = async e => {
+  e.preventDefault();
+  const url = $('#haUrl').value.trim();
+  const token = $('#haToken').value.trim();
+  if (!url) { toast('请填写 Home Assistant 地址'); return; }
+  toast('正在测试连接 Home Assistant…');
+  try {
+    const r = await api('api/smarthome/test', { url, token });
+    toast(r.message || (r.ok ? '连接成功' : '连接失败'));
+    if (r.ok) {
+      $('#haToken').value = '';
+      setTimeout(async () => { try { take(await api('api/state')); } catch {} }, 600);
+    }
+  } catch (err) { toast('连接失败，请检查地址与网络'); }
+};
+$('#haCameraSelect').onchange = async e => {
+  try { take(await api('api/smarthome', { cameraId: e.target.value })); toast('预览摄像头已更新'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#haPinnedForm').onsubmit = async e => {
+  e.preventDefault();
+  try { take(await api('api/smarthome', { pinnedIds: $('#haPinned').value.trim() })); toast('焦点视界固定设备已保存'); } catch (err) { toast(t('toast_set_fail')); }
 };
 $('#adbPairForm').onsubmit = async e => {
   e.preventDefault();

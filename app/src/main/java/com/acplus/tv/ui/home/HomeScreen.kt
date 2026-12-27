@@ -83,6 +83,7 @@ import com.acplus.tv.apps.SourceLooks
 import com.acplus.tv.HomeViewModel
 import com.acplus.tv.Overlay
 import com.acplus.tv.WallpaperFocus
+import com.acplus.tv.SMART_HOME_TILE_KEY
 import com.acplus.tv.STORE_TILE_KEY
 import com.acplus.tv.WEATHER_TILE_KEY
 import com.acplus.tv.R
@@ -331,6 +332,7 @@ fun HomeScreen(
     val musicPlayPauseRequester = remember { FocusRequester() }
     val musicSeekRequester = remember { FocusRequester() }
     val folderCarouselRequester = remember { FocusRequester() }
+    val smartHomeHeroRequester = remember { FocusRequester() }
     var shelfDataVersion by remember { mutableStateOf(0) }
     val shelfCardsData = remember(focusedKey, inDockRow, shelfDataVersion) {
         inDockRow && focusedKey?.let { TopShelfContent.cardsFor(it).isNotEmpty() } == true
@@ -727,6 +729,11 @@ fun HomeScreen(
             !Wallpapers.moves() && !Wallpapers.isTrending() &&
             !shelfOverlayHidden && !vm.screensaverVisible && moving == null && !inGrid &&
             !musicShelfVisible
+        val smartHomeShelfVisible = TopShelfContent.shelfEnabled(appContext) &&
+            inDockRow && focusedKey == SMART_HOME_TILE_KEY &&
+            !Wallpapers.moves() && !Wallpapers.isTrending() &&
+            !shelfOverlayHidden && !vm.screensaverVisible && moving == null && !inGrid &&
+            !musicShelfVisible
         // Focus for the weather shelf (user 2026-12-06: the panel is
         // out of the up/down chain): the shelf is display-only, so
         // there is no panel requester and no onOpen callback — the
@@ -989,11 +996,31 @@ fun HomeScreen(
                                     when (entry.key) {
                                         WEATHER_TILE_KEY -> vm.overlay = Overlay.Weather
                                         STORE_TILE_KEY -> vm.overlay = Overlay.QuickStore
+                                        SMART_HOME_TILE_KEY -> vm.overlay = Overlay.SmartHome
                                         else -> onLaunch(entry, null)
                                     }
                                 },
                             )
                         }
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = smartHomeShelfVisible,
+                        enter = androidx.compose.animation.fadeIn(tween(300)),
+                        exit = androidx.compose.animation.fadeOut(tween(220)),
+                    ) {
+                        com.acplus.tv.smarthome.SmartHomeHeroStage(
+                            plateTop = metrics.topRowY - PlatePadV,
+                            focusRequester = smartHomeHeroRequester,
+                            enabled = gridEnabled,
+                            active = smartHomeShelfVisible && vm.resumed && !vm.screensaverVisible && overlay == Overlay.None,
+                            onExitUp = { runCatching { pillRequester.requestFocus() } },
+                            onExitDown = { focusedKey?.let { runCatching { requester(it).requestFocus() } } },
+                            onOpenFullPanel = {
+                                focusAfterOverlay = SMART_HOME_TILE_KEY
+                                indexAfterOverlay = focusedIndex
+                                vm.overlay = Overlay.SmartHome
+                            },
+                        )
                     }
                 } },
                 hero = {
@@ -1200,6 +1227,7 @@ fun HomeScreen(
                                 app.key == WEATHER_TILE_KEY && weatherShelfVisible -> pillRequester
                                 musicShelfVisible && app.key == focusedKey -> musicPlayPauseRequester
                                 folderShelfVisible && app.key == focusedKey -> folderCarouselRequester
+                                smartHomeShelfVisible && app.key == focusedKey -> smartHomeHeroRequester
                                 else -> null
                             },
                             enabled = gridEnabled,
@@ -1219,6 +1247,11 @@ fun HomeScreen(
                                         focusAfterOverlay = app.key
                                         indexAfterOverlay = index
                                         vm.overlay = Overlay.QuickStore
+                                    }
+                                    else if (app.key == SMART_HOME_TILE_KEY) {
+                                        focusAfterOverlay = app.key
+                                        indexAfterOverlay = index
+                                        vm.overlay = Overlay.SmartHome
                                     }
                                     else {
                                         val folder = app.folder
@@ -1294,7 +1327,7 @@ fun HomeScreen(
                 now = now,
                 network = vm.network,
                 // aerial wallpaper (user 2026-12-06): the capsule also shows time + weather
-                showTime = shelfHasCards || heroVisible || previewActive || weatherShelfVisible || musicShelfVisible || folderShelfVisible || (Wallpapers.selectedId == Wallpapers.LIVE && !AerialSettings.largeClock) || (if (dragged) pastShelf else inGrid),
+                showTime = shelfHasCards || heroVisible || previewActive || weatherShelfVisible || musicShelfVisible || folderShelfVisible || smartHomeShelfVisible || (Wallpapers.selectedId == Wallpapers.LIVE && !AerialSettings.largeClock) || (if (dragged) pastShelf else inGrid),
                 enabled = gridEnabled && moving == null,
                 focusRequester = pillRequester,
                 modifier = Modifier
@@ -1306,6 +1339,8 @@ fun HomeScreen(
                             down = if (MusicNowPlaying.hasDuration) musicSeekRequester else musicPlayPauseRequester
                         } else if (folderShelfVisible) {
                             down = folderCarouselRequester
+                        } else if (smartHomeShelfVisible) {
+                            down = smartHomeHeroRequester
                         } else if (key != null && apps.indexOfFirst { it.key == key } in 0 until columns) {
                             down = requester(key)
                         }
@@ -1433,6 +1468,7 @@ fun HomeScreen(
             onLaunch = { app, bounds ->
                 if (app.key == WEATHER_TILE_KEY) vm.overlay = Overlay.Weather
                 else if (app.key == STORE_TILE_KEY) vm.overlay = Overlay.QuickStore
+                else if (app.key == SMART_HOME_TILE_KEY) vm.overlay = Overlay.SmartHome
                 else onLaunch(app, bounds)
             },
             onLongPress = { app, bounds ->
@@ -1564,6 +1600,15 @@ fun HomeScreen(
         QuickStoreDialog(
             visible = overlay is Overlay.QuickStore,
             onDismiss = { vm.overlay = Overlay.None },
+        )
+
+        com.acplus.tv.smarthome.SmartHomeDialog(
+            visible = overlay is Overlay.SmartHome,
+            onDismiss = { vm.overlay = Overlay.None },
+        )
+
+        com.acplus.tv.smarthome.SmartHomeQuickEditorOverlay(
+            onDismissed = { runCatching { smartHomeHeroRequester.requestFocus() } },
         )
 
         androidx.compose.animation.AnimatedVisibility(

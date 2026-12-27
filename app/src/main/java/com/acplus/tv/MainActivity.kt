@@ -260,6 +260,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) { SelfCompile.init(this@MainActivity) }
         CustomIcons.init(this)
         AppBackgrounds.init(this)
+        com.acplus.tv.smarthome.HomeAssistant.init(this)
         com.acplus.tv.music.MusicNowPlaying.start(this)
         YoutubeSubs.init(this)
         IconLibrary.init(this)
@@ -389,6 +390,7 @@ class MainActivity : ComponentActivity() {
         com.acplus.tv.ui.home.TitleLogos.trimMemory()
         com.acplus.tv.ui.home.ProviderLogos.trimMemory()
         com.acplus.tv.ui.weather.trimWeatherBitmapCache()
+        com.acplus.tv.ui.home.trimFolderBannerCache()
         com.acplus.tv.ui.components.trimBakedShapes()
         com.acplus.tv.ui.home.SaverFrames.clear()
         com.acplus.tv.ui.home.VideoSaverFrames.latest = null

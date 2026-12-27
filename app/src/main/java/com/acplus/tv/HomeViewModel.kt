@@ -74,6 +74,7 @@ sealed interface Overlay {
     data object SupportAuthor : Overlay
     data object Weather : Overlay
     data object QuickStore : Overlay
+    data object SmartHome : Overlay
     data object AppSwitcher : Overlay
     data class Pin(val mode: PinMode, val onDone: () -> Unit) : Overlay
 }
@@ -92,6 +93,7 @@ private const val LEADING_TILES = 13
 // menu hides the rows that need one (App Info, Open When TV Turns On).
 const val WEATHER_TILE_KEY = "com.acplus.tv.weather"
 const val STORE_TILE_KEY = "com.acplus.tv.store"
+const val SMART_HOME_TILE_KEY = "com.acplus.tv.smarthome"
 
 private val BOOT_CATCH_UP_MS = listOf(60_000L, 180_000L)
 
@@ -263,6 +265,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val installed = all.mapTo(HashSet()) { it.packageName }.also {
             it += WEATHER_TILE_KEY
             it += STORE_TILE_KEY
+            it += SMART_HOME_TILE_KEY
         }
         viewModelScope.launch {
             if (IconLibrary.refresh(installed)) IconLibrary.changed()
@@ -322,7 +325,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // it is sorted with the rest by Defaults.comparator.
         val weather = weatherTileEntry().let { e -> AppNames.of(e.key)?.let { e.copy(label = it) } ?: e }
         val storeTile = storeTileEntry().let { e -> AppNames.of(e.key)?.let { e.copy(label = it) } ?: e }
-        val arrangement = store.arrange(named + pinned + weather + storeTile) { folder, inside ->
+        val smartHomeTile = smartHomeTileEntry().let { e -> AppNames.of(e.key)?.let { e.copy(label = it) } ?: e }
+        val arrangement = store.arrange(named + pinned + weather + storeTile + smartHomeTile) { folder, inside ->
             val shown = inside.take(9).map { it.art }
             val art = folderArt[folder.id]?.takeIf { (made, _) -> made.size == shown.size && made.indices.all { made[it] === shown[it] } }?.second
                 ?: TileArtFactory.forFolder(shown).also { folderArt[folder.id] = shown to it }
@@ -421,6 +425,39 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             storeTileIconStamp = iconStamp
         }
         return storeTileCache!!
+    }
+
+    private var smartHomeTileCache: AppEntry? = null
+    private var smartHomeTileW = 0
+    private var smartHomeTileIconStamp = 0L
+
+    private fun smartHomeTileEntry(): AppEntry {
+        val iconStamp = CustomIcons.stamp(SMART_HOME_TILE_KEY) + IconLibrary.stamp(SMART_HOME_TILE_KEY)
+        if (smartHomeTileCache == null || smartHomeTileW != TileArtFactory.W || iconStamp != smartHomeTileIconStamp) {
+            val custom = CustomIcons.load(SMART_HOME_TILE_KEY)
+            val library = if (custom == null && IconLibrary.pick(SMART_HOME_TILE_KEY) == IconLibrary.Pick.Library) IconLibrary.load(SMART_HOME_TILE_KEY) else null
+            val art = custom?.let {
+                runCatching { TileArtFactory.fromBanner(BitmapDrawable(Resources.getSystem(), it)) }.getOrNull()
+            }
+                ?: library?.let {
+                    runCatching { TileArtFactory.fromBanner(BitmapDrawable(Resources.getSystem(), it)) }.getOrNull()
+                }
+                ?: run {
+                    val bmp = com.acplus.tv.smarthome.HomeAssistant.buildSmartHomeTileBanner(TileArtFactory.W, TileArtFactory.H)
+                    TileArtFactory.fromBanner(BitmapDrawable(Resources.getSystem(), bmp))
+                }
+            smartHomeTileCache = AppEntry(
+                packageName = SMART_HOME_TILE_KEY,
+                label = "AC 家",
+                component = ComponentName("smarthome", SMART_HOME_TILE_KEY),
+                leanback = false,
+                removable = false,
+                art = art,
+            )
+            smartHomeTileW = TileArtFactory.W
+            smartHomeTileIconStamp = iconStamp
+        }
+        return smartHomeTileCache!!
     }
 
     fun entry(key: String): AppEntry? = apps.firstOrNull { it.key == key } ?: folderApps.values.flatten().firstOrNull { it.key == key } ?: hiddenApps.firstOrNull { it.key == key }

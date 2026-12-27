@@ -1,6 +1,7 @@
 package com.acplus.tv.ui.home
 
 import android.graphics.Bitmap
+import android.util.LruCache
 import android.view.KeyEvent as NativeKeyEvent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -75,6 +76,14 @@ private sealed interface FolderBannerArt {
     data class Stage(val color: Int, val mark: ImageBitmap?) : FolderBannerArt
 }
 
+// Small 3-entry LRU cache (matches AppBackgrounds.CACHE_MAX, cleared on onTrimMemory)
+// so the 3 visible 3:1 banners (center + left + right) render immediately without bloating RAM.
+private val folderBannerCache = LruCache<String, FolderBannerArt>(3)
+
+internal fun trimFolderBannerCache() {
+    folderBannerCache.evictAll()
+}
+
 /**
  * tvOS-style inset horizontal banner carousel shown in the Top Shelf area when a first-row
  * (Dock) folder is focused.
@@ -115,19 +124,41 @@ internal fun FolderTopShelfCarousel(
     // animating from -1f -> 0f slides previous card in from left.
     val slideOffset = remember(folderId) { Animatable(0f) }
 
-    val artMap = remember(folderId, AppBackgrounds.version) {
-        mutableStateMapOf<String, FolderBannerArt>()
+    val bgVersion = AppBackgrounds.version
+    val artMap = remember(folderId, bgVersion) {
+        mutableStateMapOf<String, FolderBannerArt>().apply {
+            for (app in apps) {
+                folderBannerCache.get("${app.key}@$bgVersion")?.let { put(app.key, it) }
+            }
+        }
     }
 
-    LaunchedEffect(folderId, apps.map { it.key }, AppBackgrounds.version) {
+    LaunchedEffect(folderId, apps.map { it.key }, bgVersion) {
         val screenW = Wallpapers.screenW.coerceAtLeast(1280)
         val screenH = Wallpapers.screenH.coerceAtLeast(720)
-        for (app in apps) {
+        // Prioritize visible slots first: center (0), left (-1), right (+1), then remaining.
+        val priorityIndices = buildList {
+            if (apps.isNotEmpty()) {
+                add(0)
+                if (apps.size > 1) add(apps.lastIndex)
+                if (apps.size > 2) add(1)
+                for (i in apps.indices) if (i !in this) add(i)
+            }
+        }
+        val visibleKeys = priorityIndices.take(3).map { apps[it].key }.toSet()
+        val missing = priorityIndices.map { apps[it] }.filter { !artMap.containsKey(it.key) }
+        if (missing.isEmpty()) return@LaunchedEffect
+        // Decode sequentially in visual priority order (center -> left -> right -> rest)
+        // so TV CPU never spikes from concurrent large-image decoding.
+        for (app in missing) {
             if (artMap.containsKey(app.key)) continue
             val resolved = withContext(Dispatchers.IO) {
                 resolveBannerArt(context, app, screenW, screenH)
             }
             if (resolved != null) {
+                if (app.key in visibleKeys) {
+                    folderBannerCache.put("${app.key}@$bgVersion", resolved)
+                }
                 artMap[app.key] = resolved
             }
         }
@@ -316,13 +347,7 @@ private fun BannerCard(
                 }
             }
             null -> {
-                Image(
-                    bitmap = app.art.backdrop,
-                    contentDescription = app.label,
-                    contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.High,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                // Keep clean dark card surface while cold-loading so we never flash the app's icon backdrop.
             }
         }
 
