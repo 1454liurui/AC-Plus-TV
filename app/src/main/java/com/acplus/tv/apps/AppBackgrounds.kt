@@ -54,7 +54,7 @@ object AppBackgrounds {
 
     private fun fileFor(pkg: String) = File(dir, "$pkg.jpg")
 
-    private fun wideFileFor(pkg: String) = File(dir, "wide_$pkg.jpg")
+    private fun wideFileFor(pkg: String) = File(dir, "wide2_$pkg.jpg")
 
     fun url(pkg: String): String {
         if (!::prefs.isInitialized) return DEFAULT_URLS[pkg] ?: ""
@@ -241,7 +241,7 @@ object AppBackgrounds {
             clearWide(pkg)
             return true
         }
-        if (!downloadToFile(context, wideFileFor(pkg), url)) return false
+        if (!downloadToFile(context, wideFileFor(pkg), url, preserveAspect = true)) return false
         prefs.edit().putString("app_wide_bg_url_$pkg", url).apply()
         return true
     }
@@ -250,7 +250,7 @@ object AppBackgrounds {
      * Downloads [url] and stores it into [target]. Writes no
      * preference: setUrl/setWideUrl does that, restoreMissing relies on it being there.
      */
-    private fun downloadToFile(context: Context, target: File, url: String): Boolean {
+    private fun downloadToFile(context: Context, target: File, url: String, preserveAspect: Boolean = false): Boolean {
         val u = runCatching { URL(url) }.getOrNull() ?: return false
         if (u.protocol != "http" && u.protocol != "https") return false
         // User-entered http address: try https first, fall back to the address as entered.
@@ -291,7 +291,11 @@ object AppBackgrounds {
                 }
             }
             if (!downloaded) return false
-            val bmp = Images.decodeCover(tmpFile, MAX_W, MAX_H) ?: return false
+            val bmp = if (preserveAspect) {
+                decodeFitNoCrop(tmpFile, 2560, 1440)
+            } else {
+                Images.decodeCover(tmpFile, MAX_W, MAX_H)
+            } ?: return false
             try {
                 val outTmp = File.createTempFile("appbg-out", ".jpg", dir)
                 try {
@@ -355,6 +359,27 @@ object AppBackgrounds {
         }.apply { isDaemon = true }.start()
     }
 
+    private fun decodeFitNoCrop(file: File, maxW: Int, maxH: Int): Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(file.path, bounds)
+        val w = bounds.outWidth
+        val h = bounds.outHeight
+        if (w <= 0 || h <= 0) return null
+        var sample = 1
+        while (w / (sample * 2) >= maxW && h / (sample * 2) >= maxH) sample *= 2
+        val raw = android.graphics.BitmapFactory.decodeFile(
+            file.path,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
+        ) ?: return null
+        if (raw.width <= maxW && raw.height <= maxH) return raw
+        val scale = minOf(maxW.toFloat() / raw.width, maxH.toFloat() / raw.height)
+        val dstW = (raw.width * scale).toInt().coerceAtLeast(1)
+        val dstH = (raw.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(raw, dstW, dstH, true)
+        if (scaled !== raw) raw.recycle()
+        return scaled
+    }
+
     private fun restoreWide(pkg: String, url: String) {
         if (!::appContext.isInitialized) return
         val token = "wide:$pkg"
@@ -362,7 +387,7 @@ object AppBackgrounds {
         if (!fresh) return
         Thread {
             try {
-                if (downloadToFile(appContext, wideFileFor(pkg), url)) {
+                if (downloadToFile(appContext, wideFileFor(pkg), url, preserveAspect = true)) {
                     Handler(Looper.getMainLooper()).post { changed() }
                 } else {
                     Log.w("AerialAppBg", "could not fetch wide $pkg back from $url")
