@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="screenshot/app_icon.png" width="96" alt="AC+ TV Launcher 图标">
+<img src="screenshot/app_icon.png?v=3" width="96" alt="AC+ TV Launcher 图标">
 
 # AC+ TV Launcher
 
