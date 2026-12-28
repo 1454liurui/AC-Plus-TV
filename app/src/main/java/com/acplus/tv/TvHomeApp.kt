@@ -26,6 +26,7 @@ class TvHomeApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { com.acplus.tv.update.LegacyUpdateTls.installDefault(this) }
         if (GuardSetup.isUserUnlocked(this)) {
             initAfterUnlock()
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {

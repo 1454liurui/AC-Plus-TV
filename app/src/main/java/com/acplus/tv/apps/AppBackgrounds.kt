@@ -246,15 +246,32 @@ object AppBackgrounds {
         return true
     }
 
+    private fun encodeNonAsciiUrl(raw: String): String {
+        val sb = StringBuilder(raw.length + 16)
+        for (ch in raw) {
+            if (ch.code <= 0x20 || ch.code >= 0x7F) {
+                for (b in ch.toString().toByteArray(Charsets.UTF_8)) {
+                    sb.append('%')
+                    sb.append("0123456789ABCDEF"[(b.toInt() ushr 4) and 0xF])
+                    sb.append("0123456789ABCDEF"[b.toInt() and 0xF])
+                }
+            } else {
+                sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
     /**
      * Downloads [url] and stores it into [target]. Writes no
      * preference: setUrl/setWideUrl does that, restoreMissing relies on it being there.
      */
     private fun downloadToFile(context: Context, target: File, url: String, preserveAspect: Boolean = false): Boolean {
-        val u = runCatching { URL(url) }.getOrNull() ?: return false
+        val safeUrl = encodeNonAsciiUrl(url.trim())
+        val u = runCatching { URL(safeUrl) }.getOrNull() ?: return false
         if (u.protocol != "http" && u.protocol != "https") return false
         // User-entered http address: try https first, fall back to the address as entered.
-        val candidates = if (u.protocol == "http") listOf("https://" + url.substring(7), url) else listOf(url)
+        val candidates = if (u.protocol == "http") listOf("https://" + safeUrl.substring(7), safeUrl) else listOf(safeUrl)
         var tmp: File? = null
         return try {
             val tmpFile = File.createTempFile("appbg", ".bin", context.cacheDir)
@@ -263,6 +280,7 @@ object AppBackgrounds {
             for (candidate in candidates) {
                 val ok = runCatching {
                     val c = URL(candidate).openConnection() as HttpURLConnection
+                    runCatching { com.acplus.tv.update.LegacyUpdateTls.configure(context, c) }
                     c.connectTimeout = 10_000
                     c.readTimeout = 30_000
                     try {

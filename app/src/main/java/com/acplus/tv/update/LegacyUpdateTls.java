@@ -24,6 +24,14 @@ public final class LegacyUpdateTls {
 
     private LegacyUpdateTls() {}
 
+    public static void installDefault(Context context) {
+        if (Build.VERSION.SDK_INT >= 25) return;
+        try {
+            HttpsURLConnection.setDefaultSSLSocketFactory(socketFactory(context.getApplicationContext()));
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void configure(Context context, HttpURLConnection connection)
             throws IOException, GeneralSecurityException {
 
