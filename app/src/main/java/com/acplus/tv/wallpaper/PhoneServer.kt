@@ -555,23 +555,16 @@ class PhoneServer private constructor(private val context: Context, private val 
     private fun iconTarget(pkg: String) = installed(pkg) || pkg == WEATHER_TILE_KEY || pkg == STORE_TILE_KEY || pkg == VOICE_TILE_KEY || pkg == SMART_HOME_TILE_KEY
 
     private fun tile(pkg: String, own: Boolean = false): Response {
-        val app = (AppCatalog.pinnedSources + AppCatalog.loaded + AppCatalog.folders + AppCatalog.home + AppCatalog.hiddenApps).firstOrNull { it.key == pkg } ?: return text(Response.Status.NOT_FOUND, "")
-        val isApp = app.source == null && app.folder == null
+        val isSynthetic = pkg == WEATHER_TILE_KEY || pkg == STORE_TILE_KEY || pkg == VOICE_TILE_KEY || pkg == SMART_HOME_TILE_KEY
+        val app = (AppCatalog.pinnedSources + AppCatalog.loaded + AppCatalog.folders + AppCatalog.home + AppCatalog.hiddenApps).firstOrNull { it.key == pkg }
+        if (app == null && !isSynthetic) return text(Response.Status.NOT_FOUND, "")
+        val isApp = isSynthetic || (app != null && app.source == null && app.folder == null)
         val library = isApp && !own && IconLibrary.has(pkg)
         val picked = when {
             own || !isApp -> null
             else -> CustomIcons.load(pkg) ?: if (library && AppCatalog.usesLibrary(pkg)) IconLibrary.load(pkg) else null
         }
         val bmp = picked ?: run {
-            // The weather tile is synthetic: ownArt() is null for it (no real
-            // package), so the fallback below would serve the cached tile art,
-            // which is stale until Home's asynchronous reload finishes. A
-            // library pick reads the file directly and is fresh at once, so
-            // picking "App's own" looked like it did not refresh while picking
-            // a library picture did. Read the weather tile's own art (the
-            // fixed banner) fresh instead — only the own-art part of the
-            // rule weatherTileEntry() uses (custom/library picks are
-            // handled above).
             val art = when {
                 pkg == WEATHER_TILE_KEY -> weatherOwnArt()
                 pkg == STORE_TILE_KEY -> TileArtFactory.fromBanner(
@@ -592,8 +585,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                         com.acplus.tv.smarthome.HomeAssistant.buildSmartHomeTileBanner(TileArtFactory.W, TileArtFactory.H),
                     )
                 )
-                isApp && (own || library) -> AppCatalog.ownArt(context, app) ?: app.art
-                else -> app.art
+                app != null && isApp && (own || library) -> AppCatalog.ownArt(context, app) ?: app.art
+                else -> app!!.art
             }
             TileArtFactory.flatten(art)
         }
