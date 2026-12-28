@@ -483,27 +483,27 @@
   <div class="list">
     <div class="item">
       <span class="txt">服务商</span>
-      <span class="val" id="voiceProviderName">阿里云百炼（含识屏）</span>
+      <span class="val" id="voiceProviderName">阿里云百炼</span>
       <svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg>
       <select id="voiceProvider">
-        <option value="dashscope">阿里云百炼 · 通义千问（中国大陆 · 含识屏 · 推荐）</option>
-        <option value="doubao">火山方舟 · 豆包（中国大陆 · 含识屏）</option>
-        <option value="deepseek">DeepSeek（中国大陆 · 对话 + 全局识屏）</option>
-        <option value="custom">自定义（OpenAI 兼容接口）</option>
-        <option value="gemini">Google Gemini Live（除中国大陆外 · 含识屏）</option>
+        <option value="dashscope">阿里云百炼 · 通义千问</option>
+        <option value="doubao">火山方舟 · 豆包</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="custom">自定义</option>
+        <option value="gemini">Google Gemini Live</option>
       </select>
     </div>
     <form class="item field" id="voiceDashForm">
-      <input id="voiceDashKey" type="password" placeholder="阿里云百炼 API Key（qwen-flash + qwen-vl-plus 识屏）" autocomplete="off">
+      <input id="voiceDashKey" type="password" placeholder="阿里云百炼 API Key" autocomplete="off">
       <button class="link" type="submit">保存</button>
     </form>
     <form class="item field" id="voiceDoubaoForm" hidden>
-      <input id="voiceDoubaoKey" type="password" placeholder="火山方舟 API Key（豆包对话 + 识屏）" autocomplete="off">
+      <input id="voiceDoubaoKey" type="password" placeholder="火山方舟 API Key" autocomplete="off">
       <input id="voiceDoubaoModel" type="text" placeholder="可选：Model ID" autocomplete="off" style="max-width:155px">
       <button class="link" type="submit">保存</button>
     </form>
     <form class="item field" id="voiceDsForm" hidden>
-      <input id="voiceDsKey" type="password" placeholder="DeepSeek API Key（官方专线，支持识屏）" autocomplete="off">
+      <input id="voiceDsKey" type="password" placeholder="DeepSeek API Key" autocomplete="off">
       <button class="link" type="submit">保存</button>
     </form>
     <form class="item field-stack" id="voiceCustomForm" hidden>
@@ -2201,11 +2201,11 @@ function renderWeatherExtra() {
   const vProv = ['dashscope', 'doubao', 'deepseek', 'custom', 'gemini'].includes(vc.provider) ? vc.provider : 'dashscope';
   $('#voiceProvider').value = vProv;
   const provLabels = {
-    dashscope: '阿里云百炼（含识屏）',
-    doubao: '火山方舟·豆包（含识屏）',
+    dashscope: '阿里云百炼',
+    doubao: '火山方舟 · 豆包',
     deepseek: 'DeepSeek',
-    custom: '自定义（OpenAI 兼容）',
-    gemini: 'Google Gemini Live（含识屏）',
+    custom: '自定义',
+    gemini: 'Google Gemini Live',
   };
   const ttsLabels = {
     'zh-CN-YunxiNeural': '云希（自然男声）',
@@ -2223,10 +2223,10 @@ function renderWeatherExtra() {
   $('#voiceSpeechList').hidden = !isDomestic;
   $('#voiceSpeechFoot').hidden = !isDomestic;
   $('#voiceGeminiForm').hidden = (vProv !== 'gemini');
-  $('#voiceDashKey').placeholder = vc.dashscopeKeySet ? ('百炼 ' + (vc.dashscopeKeyMasked || '')) : '阿里云百炼 API Key（qwen-flash + qwen-vl-plus 识屏）';
-  $('#voiceDoubaoKey').placeholder = vc.doubaoKeySet ? ('豆包 ' + (vc.doubaoKeyMasked || '')) : '火山方舟 API Key（豆包对话 + 识屏）';
+  $('#voiceDashKey').placeholder = vc.dashscopeKeySet ? ('百炼 ' + (vc.dashscopeKeyMasked || '')) : '阿里云百炼 API Key';
+  $('#voiceDoubaoKey').placeholder = vc.doubaoKeySet ? ('豆包 ' + (vc.doubaoKeyMasked || '')) : '火山方舟 API Key';
   if (vc.doubaoModel && !$('#voiceDoubaoModel').value) $('#voiceDoubaoModel').value = vc.doubaoModel;
-  $('#voiceDsKey').placeholder = vc.dsKeySet ? ('DeepSeek ' + (vc.dsKeyMasked || '')) : 'DeepSeek API Key（官方专线，支持识屏）';
+  $('#voiceDsKey').placeholder = vc.dsKeySet ? ('DeepSeek ' + (vc.dsKeyMasked || '')) : 'DeepSeek API Key';
   if (vc.customBaseUrl && !$('#voiceCustomUrl').value) $('#voiceCustomUrl').value = vc.customBaseUrl;
   $('#voiceCustomKey').placeholder = vc.customKeySet ? (vc.customKeyMasked || '已配置') : 'API Key';
   if (vc.customModel && !$('#voiceCustomModel').value) $('#voiceCustomModel').value = vc.customModel;
