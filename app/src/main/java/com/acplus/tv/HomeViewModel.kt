@@ -93,6 +93,7 @@ private const val LEADING_TILES = 13
 // menu hides the rows that need one (App Info, Open When TV Turns On).
 const val WEATHER_TILE_KEY = "com.acplus.tv.weather"
 const val STORE_TILE_KEY = "com.acplus.tv.store"
+const val VOICE_TILE_KEY = "com.acplus.tv.voice"
 const val SMART_HOME_TILE_KEY = "com.acplus.tv.smarthome"
 
 private val BOOT_CATCH_UP_MS = listOf(60_000L, 180_000L)
@@ -265,6 +266,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val installed = all.mapTo(HashSet()) { it.packageName }.also {
             it += WEATHER_TILE_KEY
             it += STORE_TILE_KEY
+            it += VOICE_TILE_KEY
             it += SMART_HOME_TILE_KEY
         }
         viewModelScope.launch {
@@ -325,8 +327,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // it is sorted with the rest by Defaults.comparator.
         val weather = weatherTileEntry().let { e -> AppNames.of(e.key)?.let { e.copy(label = it) } ?: e }
         val storeTile = storeTileEntry().let { e -> AppNames.of(e.key)?.let { e.copy(label = it) } ?: e }
+        val voiceTile = voiceTileEntry().let { e -> AppNames.of(e.key)?.let { e.copy(label = it) } ?: e }
         val smartHomeTile = smartHomeTileEntry().let { e -> AppNames.of(e.key)?.let { e.copy(label = it) } ?: e }
-        val arrangement = store.arrange(named + pinned + weather + storeTile + smartHomeTile) { folder, inside ->
+        val arrangement = store.arrange(named + pinned + weather + storeTile + voiceTile + smartHomeTile) { folder, inside ->
             val shown = inside.take(9).map { it.art }
             val art = folderArt[folder.id]?.takeIf { (made, _) -> made.size == shown.size && made.indices.all { made[it] === shown[it] } }?.second
                 ?: TileArtFactory.forFolder(shown).also { folderArt[folder.id] = shown to it }
@@ -425,6 +428,39 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             storeTileIconStamp = iconStamp
         }
         return storeTileCache!!
+    }
+
+    private var voiceTileCache: AppEntry? = null
+    private var voiceTileW = 0
+    private var voiceTileIconStamp = 0L
+
+    private fun voiceTileEntry(): AppEntry {
+        val iconStamp = CustomIcons.stamp(VOICE_TILE_KEY) + IconLibrary.stamp(VOICE_TILE_KEY)
+        if (voiceTileCache == null || voiceTileW != TileArtFactory.W || iconStamp != voiceTileIconStamp) {
+            val custom = CustomIcons.load(VOICE_TILE_KEY)
+            val library = if (custom == null && IconLibrary.pick(VOICE_TILE_KEY) == IconLibrary.Pick.Library) IconLibrary.load(VOICE_TILE_KEY) else null
+            val art = custom?.let {
+                runCatching { TileArtFactory.fromBanner(BitmapDrawable(Resources.getSystem(), it)) }.getOrNull()
+            }
+                ?: library?.let {
+                    runCatching { TileArtFactory.fromBanner(BitmapDrawable(Resources.getSystem(), it)) }.getOrNull()
+                }
+                ?: run {
+                    val bmp = com.acplus.tv.voice.buildVoiceTileBanner(TileArtFactory.W, TileArtFactory.H)
+                    TileArtFactory.fromBanner(BitmapDrawable(Resources.getSystem(), bmp))
+                }
+            voiceTileCache = AppEntry(
+                packageName = VOICE_TILE_KEY,
+                label = context.getString(R.string.cc_voice_assistant),
+                component = ComponentName("voice", VOICE_TILE_KEY),
+                leanback = false,
+                removable = false,
+                art = art,
+            )
+            voiceTileW = TileArtFactory.W
+            voiceTileIconStamp = iconStamp
+        }
+        return voiceTileCache!!
     }
 
     private var smartHomeTileCache: AppEntry? = null

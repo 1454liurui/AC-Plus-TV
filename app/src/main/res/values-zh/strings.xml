@@ -93,6 +93,7 @@
     <string name="support_wechat_coffee">微信赞赏 ☕️</string>
     <string name="support_alipay_coffee">支付宝赞赏 ☕️</string>
     <string name="action_close">返回</string>
+    <string name="cc_voice_assistant">语音助手</string>
     <string name="wp_title">个性化</string>
     <string name="wp_wallpaper">壁纸</string>
     <string name="wp_weather">天气</string>

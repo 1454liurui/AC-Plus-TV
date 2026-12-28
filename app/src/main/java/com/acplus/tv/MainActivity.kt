@@ -255,6 +255,93 @@ class MainActivity : ComponentActivity() {
         Updates.init(this)
         TmdbTrending.init(this)
         Ratings.init(this)
+        com.acplus.tv.voice.VoiceAssistant.init(this)
+        val audioPermLauncher = registerForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            if (granted) com.acplus.tv.voice.VoiceAssistant.toggleSession()
+        }
+        com.acplus.tv.voice.VoiceAssistant.onNeedAudioPermission = {
+            runOnUiThread { audioPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO) }
+        }
+        com.acplus.tv.voice.VoiceTools.host = object : com.acplus.tv.voice.VoiceTools.HostBridge {
+            override fun listAppSummaries(): List<Pair<String, String>> =
+                vm.apps.filter { it.folder == null && it.source == null }.map { it.label to it.packageName }
+
+            override fun launchAppByQuery(query: String): String? {
+                val q = query.trim().lowercase()
+                val aliases = mapOf(
+                    "b站" to listOf("云视听小电视", "mybv", "bilibili", "哔哩"),
+                    "哔哩" to listOf("云视听小电视", "mybv", "bilibili"),
+                    "油管" to listOf("youtube", "smarttube", "tizentube"),
+                    "虎牙" to listOf("云视听虎电竞", "huya", "虎牙"),
+                    "奈飞" to listOf("netflix"),
+                    "爱奇艺" to listOf("银河奇异果", "爱奇艺", "iqiyi"),
+                    "腾讯视频" to listOf("云视听极光", "腾讯视频", "qqvideo"),
+                    "优酷" to listOf("酷喵", "优酷", "youku"),
+                )
+                val terms = buildList {
+                    add(q)
+                    aliases.forEach { (k, vals) -> if (q.contains(k)) addAll(vals) }
+                }
+                val candidates = vm.apps.filter { it.folder == null && it.source == null }
+                val hit = candidates.firstOrNull { app ->
+                    val lbl = app.label.lowercase()
+                    val pkg = app.packageName.lowercase()
+                    terms.any { t -> lbl == t || pkg == t }
+                } ?: candidates.firstOrNull { app ->
+                    val lbl = app.label.lowercase()
+                    val pkg = app.packageName.lowercase()
+                    terms.any { t -> lbl.contains(t) || pkg.contains(t) }
+                } ?: return null
+                if (hit.packageName == STORE_TILE_KEY) {
+                    openBuiltInPage("store")
+                    return hit.label
+                }
+                if (hit.packageName == VOICE_TILE_KEY) {
+                    return hit.label
+                }
+                runOnUiThread { launch(hit, null) }
+                return hit.label
+            }
+
+            override fun listInputSummaries(): List<Pair<String, String>> =
+                vm.sources.map { it.label to it.id }
+
+            override fun switchInputByQuery(query: String): String? {
+                val q = query.trim().lowercase().replace(" ", "")
+                val hit = vm.sources.firstOrNull { src ->
+                    val lbl = src.label.lowercase().replace(" ", "")
+                    val dev = (src.deviceName ?: "").lowercase().replace(" ", "")
+                    lbl.contains(q) || dev.contains(q) || q.contains(lbl)
+                } ?: return null
+                runOnUiThread { open(hit.intent) }
+                return hit.label
+            }
+
+            override fun openBuiltInPage(page: String): String {
+                runOnUiThread {
+                    runCatching {
+                        startActivity(
+                            Intent(this@MainActivity, MainActivity::class.java).addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+                            ),
+                        )
+                    }
+                    when (page.lowercase()) {
+                        "weather" -> vm.overlay = Overlay.Weather
+                        "store" -> vm.overlay = Overlay.QuickStore
+                        "control_center" -> vm.overlay = Overlay.ControlCenter()
+                        "home" -> vm.overlay = Overlay.None
+                    }
+                }
+                return "已打开 $page"
+            }
+
+            override fun startScreensaverNow() {
+                runOnUiThread { startScreensaver(asked = true) }
+            }
+        }
         startWeatherTick()
         Aerials.refreshIfStale(this)
         lifecycleScope.launch(Dispatchers.IO) { SelfCompile.init(this@MainActivity) }
@@ -813,6 +900,21 @@ class MainActivity : ComponentActivity() {
         }
         if (event.keyCode == swallowKeyUp) {
             if (event.action == KeyEvent.ACTION_UP) swallowKeyUp = -1
+            return true
+        }
+        if (com.acplus.tv.voice.VoiceAssistant.visible && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                com.acplus.tv.voice.VoiceAssistant.stopSession()
+            }
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_SEARCH ||
+            event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST ||
+            event.keyCode == KeyEvent.KEYCODE_ASSIST
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                com.acplus.tv.voice.VoiceAssistant.toggleSession()
+            }
             return true
         }
         if (event.eventTime < maxOf(wakeQuietUntil, dreamWokeAt + WAKE_QUIET_MS)) {

@@ -127,6 +127,12 @@
   .wx b { font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
   .wx span { color: var(--secondary); font-size: 15px; }
   .field { display: flex; align-items: center; gap: 8px; }
+  .field-stack { display: flex; flex-direction: column; align-items: stretch; gap: 0; padding-top: 2px; padding-bottom: 2px; }
+  .field-stack .f-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .field-stack .f-row + .f-row { border-top: .5px solid var(--sep); }
+  .field-stack input { flex: 1; min-width: 0; font: inherit; font-size: 16px; color: var(--label); background: none; border: 0; outline: none; padding: 0; }
+  .field-stack input::placeholder { color: var(--tertiary); }
+  .field-stack .link { font-weight: 600; flex-shrink: 0; }
   .field input {
     flex: 1; min-width: 0; font: inherit; font-size: 17px; color: var(--label); background: none; border: 0; outline: none; padding: 0;
   }
@@ -344,6 +350,12 @@
 
 
 <section data-tab="more" hidden>
+  <h2 data-i18n="focus"></h2>
+  <div class="list" id="focus" role="radiogroup" data-i18n-aria-label="focus">
+    <button class="item" role="radio" data-style="high_contrast"><span class="txt"><span data-i18n="focus_high"></span><span class="sub" data-i18n="focus_hint_high"></span></span><svg class="tick" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+    <button class="item" role="radio" data-style="standard"><span class="txt"><span data-i18n="focus_standard"></span><span class="sub" data-i18n="focus_hint_standard"></span></span><svg class="tick" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+  </div>
+
   <h2>地区模式</h2>
   <div class="list" id="regionMode" role="radiogroup" aria-label="地区模式">
     <button class="item" role="radio" data-region="global"><span class="txt"><span>🌍 标准版</span><span class="sub">部分功能依赖网络</span></span><svg class="tick" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
@@ -371,12 +383,6 @@
       </div>
     </div>
     <p class="foot">凭据使用设备硬件密钥加密保存在电视本地，仅用于获取 B 站 1080p 官方预告片直链。</p>
-  </div>
-
-  <h2 data-i18n="focus"></h2>
-  <div class="list" id="focus" role="radiogroup" data-i18n-aria-label="focus">
-    <button class="item" role="radio" data-style="high_contrast"><span class="txt"><span data-i18n="focus_high"></span><span class="sub" data-i18n="focus_hint_high"></span></span><svg class="tick" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
-    <button class="item" role="radio" data-style="standard"><span class="txt"><span data-i18n="focus_standard"></span><span class="sub" data-i18n="focus_hint_standard"></span></span><svg class="tick" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
   </div>
 
   <div id="globalMediaKeys">
@@ -445,6 +451,132 @@
   <p class="foot" id="wxQwHostLink" hidden><a class="link" href="https://console.qweather.com/setting" target="_blank" rel="noopener" data-i18n="wx_qw_host_link"></a></p>
   <p class="foot" id="wxQwCredit" hidden data-i18n="wx_qw_credit"></p>
 
+  <h2 data-i18n="this_tv"></h2>
+  <div class="list">
+    <div class="item"><span class="txt" data-i18n="tv_model"></span><span class="val">{{DEVICE}}</span></div>
+    <div class="item"><span class="txt" data-i18n="language"></span><span class="val" id="langName"></span><svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg><select id="lang" data-i18n-aria-label="language"></select></div>
+  </div>
+
+  <h2 data-i18n="adb_pair_h"></h2>
+  <div class="list">
+    <form class="item field" id="adbPairForm">
+      <input id="adbPairPort" type="number" inputmode="numeric" data-i18n-placeholder="adb_pair_port_ph" autocomplete="off" style="max-width:130px">
+      <input id="adbPairCode" type="number" inputmode="numeric" data-i18n-placeholder="adb_pair_code_ph" autocomplete="off">
+      <button class="link" id="adbPairBtn" data-i18n="adb_pair_btn"></button>
+    </form>
+  </div>
+  <p class="foot" data-i18n="adb_pair_hint"></p>
+
+  <h2 data-i18n="feedback_h"></h2>
+  <div class="list"><button class="item tint center" id="diagBtn" data-i18n="diag_show"></button></div>
+  <pre class="diag" id="diag" hidden></pre>
+  <div class="row" id="diagActions" hidden>
+    <button class="btn" id="diagCopy" data-i18n="diag_copy"></button>
+    <a class="btn plain" id="diagGithub" href="https://github.com/pengchujin/aerial-tv/issues/new?template=device.yml" target="_blank" rel="noopener" data-i18n="diag_github"></a>
+  </div>
+  <p class="foot" data-i18n="feedback_hint"></p>
+</section>
+
+
+<section data-tab="ai" hidden>
+  <h2>大模型服务商</h2>
+  <div class="list">
+    <div class="item">
+      <span class="txt">服务商</span>
+      <span class="val" id="voiceProviderName">阿里云百炼（含识屏）</span>
+      <svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg>
+      <select id="voiceProvider">
+        <option value="dashscope">阿里云百炼 · 通义千问（中国大陆 · 含识屏 · 推荐）</option>
+        <option value="doubao">火山方舟 · 豆包（中国大陆 · 含识屏）</option>
+        <option value="deepseek">DeepSeek（中国大陆 · 对话 + 全局识屏）</option>
+        <option value="custom">自定义（OpenAI 兼容接口）</option>
+        <option value="gemini">Google Gemini Live（除中国大陆外 · 含识屏）</option>
+      </select>
+    </div>
+    <form class="item field" id="voiceDashForm">
+      <input id="voiceDashKey" type="password" placeholder="阿里云百炼 API Key（qwen-flash + qwen-vl-plus 识屏）" autocomplete="off">
+      <button class="link" type="submit">保存</button>
+    </form>
+    <form class="item field" id="voiceDoubaoForm" hidden>
+      <input id="voiceDoubaoKey" type="password" placeholder="火山方舟 API Key（豆包对话 + 识屏）" autocomplete="off">
+      <input id="voiceDoubaoModel" type="text" placeholder="可选：Model ID" autocomplete="off" style="max-width:155px">
+      <button class="link" type="submit">保存</button>
+    </form>
+    <form class="item field" id="voiceDsForm" hidden>
+      <input id="voiceDsKey" type="password" placeholder="DeepSeek API Key（官方专线，支持识屏）" autocomplete="off">
+      <button class="link" type="submit">保存</button>
+    </form>
+    <form class="item field-stack" id="voiceCustomForm" hidden>
+      <div class="f-row"><input id="voiceCustomUrl" type="url" placeholder="Base URL（如 https://api.xxx.com/v1）" autocomplete="off"></div>
+      <div class="f-row"><input id="voiceCustomKey" type="password" placeholder="API Key" autocomplete="off"></div>
+      <div class="f-row">
+        <input id="voiceCustomModel" type="text" placeholder="Model ID" autocomplete="off">
+        <button class="link" type="submit">保存</button>
+      </div>
+    </form>
+    <form class="item field" id="voiceGeminiForm" hidden>
+      <input id="voiceGeminiKey" type="password" placeholder="Google AI Studio Gemini Key" autocomplete="off">
+      <button class="link" type="submit">保存</button>
+    </form>
+    <div class="item" id="voiceBalanceRow">
+      <span class="txt">
+        <span>账户余额</span>
+        <span class="sub" id="voiceBalanceSub">点击右侧查询实时余额</span>
+      </span>
+      <span class="val" id="voiceBalanceVal" style="margin-right:10px;font-weight:600;color:var(--label)">—</span>
+      <button class="link" id="voiceBalanceBtn" type="button">刷新</button>
+      <a class="link" id="voiceBalanceLink" href="#" target="_blank" rel="noopener" style="display:none">查看账单 ↗</a>
+    </div>
+    <div class="item" id="voiceUsageRow">
+      <span class="txt">
+        <span>大模型用量</span>
+        <span class="sub" id="voiceUsageSub">累计 0 次（0 tok）</span>
+      </span>
+      <span class="val" id="voiceUsageVal">今日 0 次</span>
+    </div>
+  </div>
+  <p class="foot"><b>阿里云百炼 / 火山方舟豆包 / DeepSeek</b> 均自带全局识屏（可看颜色、图标与视频画面）；<b>自定义</b>支持任意 OpenAI 兼容接口；海外版 <b>Google Gemini Live</b> 一个 Key 全内置（含语音与识屏）。<br>Key 申请：<a class="link" href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener">阿里云百炼 ↗</a> · <a class="link" href="https://console.volcengine.com/ark" target="_blank" rel="noopener">火山方舟豆包 ↗</a> · <a class="link" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek ↗</a> · <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google Gemini ↗</a></p>
+
+  <h2 id="voiceSpeechHead">语音识别与播报</h2>
+  <div class="list" id="voiceSpeechList">
+    <form class="item field-stack" id="voiceXfForm">
+      <div class="f-row"><input id="voiceXfAppId" type="text" placeholder="讯飞 AppID" autocomplete="off"></div>
+      <div class="f-row"><input id="voiceXfApiKey" type="password" placeholder="讯飞 APIKey" autocomplete="off"></div>
+      <div class="f-row">
+        <input id="voiceXfApiSecret" type="password" placeholder="讯飞 APISecret" autocomplete="off">
+        <button class="link" type="submit">保存</button>
+      </div>
+    </form>
+    <div class="item" id="voiceIflytekUsageRow">
+      <span class="txt">
+        <span>讯飞听写今日用量</span>
+        <span class="sub">每日免费额度 500 次（零点重置）</span>
+      </span>
+      <span class="val" id="voiceIflytekUsageVal">0 / 500 次</span>
+    </div>
+    <div class="item" id="voiceTtsRow">
+      <span class="txt">播报音色（Edge 语音）</span>
+      <span class="val" id="voiceTtsName">云希（自然男声）</span>
+      <svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg>
+      <select id="voiceTtsSelect">
+        <option value="zh-CN-YunxiNeural">云希（自然男声）</option>
+        <option value="zh-CN-XiaoxiaoNeural">晓晓（温柔女声）</option>
+        <option value="zh-CN-XiaoyiNeural">晓伊（活泼女声）</option>
+        <option value="zh-CN-YunjianNeural">云健（沉稳男声）</option>
+      </select>
+    </div>
+  </div>
+  <p class="foot" id="voiceSpeechFoot">国内服务商搭配讯飞免费听写（每天 500 次）+ 微软 Edge 神经语音播报。<a class="link" href="https://console.xfyun.cn/services/iat" target="_blank" rel="noopener">申请讯飞听写 ↗</a></p>
+
+  <h2>交互与唤醒</h2>
+  <div class="list">
+    <form class="item field" id="voiceWakeWordForm">
+      <input id="voiceWakeWord" type="text" placeholder="唤醒词（如：小宝、贾维斯；留空则仅用遥控器语音键唤醒）" autocomplete="off">
+      <button class="link" type="submit">保存</button>
+    </form>
+  </div>
+  <p class="foot">支持两种唤醒方式：① 按遥控器语音/搜索键（或点桌面语音图标）直接切讯飞对话；② 设置唤醒词后由电视内置远场麦静默待机（不压低电视/HDMI 声音、不抢占遥控器麦），检测到人声后由讯飞校验唤醒词并无缝连续对话。</p>
+
   <h2>AC 家（Home Assistant）</h2>
   <div class="list">
     <form class="item field" id="haForm">
@@ -465,65 +597,15 @@
       <button class="link" type="submit">保存</button>
     </form>
   </div>
-  <p class="foot" id="haStatusFoot">在 Home Assistant 左下角头像 → 安全性 → 创建「长期访问令牌」粘贴到上方。连接后可在桌面「AC 家」焦点视界直接控制米家 / HomeKit 设备并预览实时摄像头。</p>
-
-  <h2 data-i18n="this_tv"></h2>
-  <div class="list">
-    <div class="item"><span class="txt" data-i18n="tv_model"></span><span class="val">{{DEVICE}}</span></div>
-    <div class="item"><span class="txt" data-i18n="language"></span><span class="val" id="langName"></span><svg class="chev" width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 1l6 6-6 6"/></svg><select id="lang" data-i18n-aria-label="language"></select></div>
-  </div>
-
-  <h2 data-i18n="feedback_h"></h2>
-  <div class="list"><button class="item tint center" id="diagBtn" data-i18n="diag_show"></button></div>
-  <pre class="diag" id="diag" hidden></pre>
-  <div class="row" id="diagActions" hidden>
-    <button class="btn" id="diagCopy" data-i18n="diag_copy"></button>
-    <a class="btn plain" id="diagGithub" href="https://github.com/pengchujin/aerial-tv/issues/new?template=device.yml" target="_blank" rel="noopener" data-i18n="diag_github"></a>
-  </div>
-  <p class="foot" data-i18n="feedback_hint"></p>
-</section>
-
-
-<section data-tab="slimming" hidden>
-  <h2 data-i18n="slimming_h"></h2>
-  <div class="list">
-    <div class="item"><span class="txt" id="slimLine">—</span></div>
-    <div class="item"><span class="txt" id="slimDaily">—</span></div>
-  </div>
-  <p class="foot" id="slimNotes"></p>
-  <div class="list" style="margin-top:10px">
-    <button class="item tint center" id="slimRefreshBtn" data-i18n="slimming_refresh"></button>
-  </div>
-  <p class="foot" data-i18n="slimming_no_list" id="slimFoot"></p>
-
-  <h2 data-i18n="adb_pair_h"></h2>
-  <div class="list">
-    <form class="item field" id="adbPairForm">
-      <input id="adbPairPort" type="number" inputmode="numeric" data-i18n-placeholder="adb_pair_port_ph" autocomplete="off" style="max-width:130px">
-      <input id="adbPairCode" type="number" inputmode="numeric" data-i18n-placeholder="adb_pair_code_ph" autocomplete="off">
-      <button class="link" id="adbPairBtn" data-i18n="adb_pair_btn"></button>
-    </form>
-  </div>
-  <p class="foot" data-i18n="adb_pair_hint"></p>
-
-  <div id="slimCmd" hidden>
-    <h2 data-i18n="slim_cmd_h"></h2>
-    <p class="foot" data-i18n="slim_cmd_hint"></p>
-    <div class="list"><div class="item"><span class="txt"><span data-i18n="slim_cmd_mac"></span><span class="sub" data-i18n="slim_cmd_mac_sub"></span></span></div></div>
-    <pre class="diag cmd" id="slimCmdMac"></pre>
-    <div class="row"><button class="btn" id="slimCmdMacCopy" data-i18n="diag_copy"></button></div>
-    <div class="list"><div class="item"><span class="txt" data-i18n="slim_cmd_win"></span></div></div>
-    <pre class="diag cmd" id="slimCmdWin"></pre>
-    <div class="row"><button class="btn" id="slimCmdWinCopy" data-i18n="diag_copy"></button></div>
-  </div>
+  <p class="foot" id="haStatusFoot">在 Home Assistant 左下角头像 → 安全性 → 创建「长期访问令牌」粘贴到上方。连接后可在桌面「智能家居」焦点视界直接控制米家 / HomeKit 设备、预览摄像头，并支持语音控制。</p>
 </section>
 </main>
 
 <nav role="tablist">
   <button role="tab" data-go="home"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="7" height="6" rx="1.8"/><rect x="13.5" y="4.5" width="7" height="6" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="6" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="6" rx="1.8"/></svg><span data-i18n="tab_home"></span></button>
   <button role="tab" data-go="looks"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M3.5 17l5-5 4 4 2.5-2.5 5.5 5"/></svg><span data-i18n="tab_looks"></span></button>
+  <button role="tab" data-go="ai"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3.5" width="6" height="10" rx="3"/><path d="M6 10.5a6 6 0 0 0 12 0"/><path d="M12 16.5v4M9 20.5h6"/></svg><span>AI 助手</span></button>
   <button role="tab" data-go="more"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="8" cy="12" r=".6" fill="currentColor"/><circle cx="12" cy="12" r=".6" fill="currentColor"/><circle cx="16" cy="12" r=".6" fill="currentColor"/></svg><span data-i18n="tab_more"></span></button>
-  <button role="tab" data-go="slimming"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span data-i18n="tab_slimming"></span></button>
 </nav>
 
 <div class="sheet-wrap" id="sheet" hidden>
@@ -1845,15 +1927,15 @@ async function api(path, body) {
 }
 function take(next) { state = next; stateJson = ''; render(); }
 
-const TABS = ['home', 'looks', 'more', 'slimming'];
-const TITLES = { home: 'tab_home', looks: 'looks_title', more: 'tab_more', slimming: 'tab_slimming' };
-const OLD_TABS = { wallpaper: 'looks', screensaver: 'looks' };
+const TABS = ['home', 'looks', 'ai', 'more'];
+const TITLES = { home: 'tab_home', looks: 'looks_title', ai: 'AI 助手', more: 'tab_more' };
+const OLD_TABS = { wallpaper: 'looks', screensaver: 'looks', slimming: 'ai' };
 const scrolls = {};
 let tab = null;
 function setTitle() {
   const L = (state && state.layout) || {};
   const folder = tab === 'home' && arrView !== null ? (L.home || []).find(e => e.id === arrView) : null;
-  $('#title').textContent = folder ? folder.label : t(TITLES[tab]);
+  $('#title').textContent = folder ? folder.label : (tab === 'ai' ? 'AI 助手' : t(TITLES[tab]));
   $('#homeBack').hidden = !folder;
 }
 function show(next, keepScroll) {
@@ -2062,86 +2144,8 @@ function renderMore() {
     b.onclick = async () => { try { take(await api('api/weather/auto', {})); toast(t('toast_auto')); } catch (e) { toast(t('toast_set_fail')); } };
     hint.append(b);
   } else hint.textContent = w.place ? t('wx_guessed', { place: w.place }) : t('wx_none');
-  const ha = state.smarthome || {};
-  if (document.activeElement !== $('#haUrl')) $('#haUrl').value = ha.url || '';
-  $('#haToken').placeholder = ha.tokenSet ? ('令牌已配置 ' + (ha.tokenMasked || '')) : '长期访问令牌（Long-Lived Token）';
-  if (document.activeElement !== $('#haPinned')) $('#haPinned').value = ha.pinnedIds || '';
-  const cams = ha.cameras || [];
-  $('#haCameraRow').hidden = cams.length === 0;
-  if (cams.length > 0) {
-    const sel = $('#haCameraSelect');
-    const cur = ha.cameraId || '';
-    sel.innerHTML = '<option value="">自动选择</option>' + cams.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
-    sel.value = cur;
-    const picked = cams.find(c => c.id === cur);
-    $('#haCameraName').textContent = picked ? picked.name : '自动选择';
-  }
-  if (ha.connected) {
-    $('#haStatusFoot').textContent = '已连接到 Home Assistant（' + (ha.url || '') + '）。在桌面焦点停在「AC 家」即可查看实时状态与快捷开关。';
-  } else if (ha.lastError) {
-    $('#haStatusFoot').textContent = '连接异常：' + ha.lastError;
-  }
-}
-function renderSlimming() {
-  const sl = state.slimming || {};
-  // Same count as the TV's parseDebloat: distinct package names; '#' lines count as optional.
-  const count = sl.list ? (() => { const seen = new Set(); for (const line of sl.list.split('\n')) { let s = line.trim(); if (!s) continue; if (s.startsWith('#')) s = s.substring(1).trim(); const tok = s.split(/[ \t]+/)[0]; if (tok && tok.indexOf('.') >= 0 && /^[A-Za-z0-9._]+$/.test(tok)) seen.add(tok); } return seen.size; })() : 0;
-  $('#slimLine').textContent = sl.label ? t('slimming_list_line', { label: sl.label, count, date: sl.date || '—' }) : t('slimming_no_list');
-  $('#slimDaily').textContent = t(sl.daily === false ? 'slimming_daily_off' : 'slimming_daily_on');
-  $('#slimNotes').textContent = sl.notes || '';
-  $('#slimFoot').hidden = !!sl.label;
-  renderSlimCmds();
-}
-function renderSlimCmds() {
-  const sl = state.slimming || {};
-  const isPkg = s => s.indexOf('.') >= 0 && /^[A-Za-z0-9._]+$/.test(s);
-  const seen = new Set();
-  const pkgs = [];
-  for (const line of (sl.list || '').split('\n')) {
-    const s = line.trim();
-    if (!s || s.startsWith('#')) continue;
-    const tok = s.split(/[ \t]+/)[0];
-    if (isPkg(tok) && !seen.has(tok)) { seen.add(tok); pkgs.push(tok); }
-  }
-  const box = $('#slimCmd');
-  if (!pkgs.length) { box.hidden = true; return; }
-  const ip = t('slim_cmd_ip');
-  const dis = pkgs.map(p => 'adb shell pm clear --user 0 ' + p + '; adb shell pm disable-user --user 0 ' + p).join('; ');
-  const mac = 'brew install android-platform-tools && adb kill-server && adb start-server && adb connect ' + ip + ':5555 && ' + dis;
-  const win = `winget install Google.PlatformTools; $env:Path = [System.Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path','User'); adb kill-server; adb start-server; adb connect ${ip}:5555; ${dis}`;
-  const put = (el, cmd) => { el.innerHTML = esc(cmd).split(esc(ip)).join('<span class="ip">' + esc(ip) + '</span>'); };
-  put($('#slimCmdMac'), mac);
-  put($('#slimCmdWin'), win);
-  box.hidden = false;
 }
 function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-$('#slimCmdMacCopy').onclick = () => toast(t(copyEl($('#slimCmdMac')) ? 'toast_copied' : 'toast_copy_manual'));
-$('#slimCmdWinCopy').onclick = () => toast(t(copyEl($('#slimCmdWin')) ? 'toast_copied' : 'toast_copy_manual'));
-$('#slimRefreshBtn').onclick = async () => {
-  try { take(await api('api/slimming/refresh', {})); toast(t('toast_tv_updated')); } catch (e) { toast(t('toast_set_fail')); }
-};
-$('#haForm').onsubmit = async e => {
-  e.preventDefault();
-  const url = $('#haUrl').value.trim();
-  const token = $('#haToken').value.trim();
-  if (!url) { toast('请填写 Home Assistant 地址'); return; }
-  toast('正在测试连接 Home Assistant…');
-  try {
-    const r = await api('api/smarthome/test', { url, token });
-    toast(r.message || (r.ok ? '连接成功' : '连接失败'));
-    if (r.ok) {
-      $('#haToken').value = '';
-      setTimeout(async () => { try { take(await api('api/state')); } catch {} }, 600);
-    }
-  } catch (err) { toast('连接失败，请检查地址与网络'); }
-};
-$('#haCameraSelect').onchange = async e => {
-  try { take(await api('api/smarthome', { cameraId: e.target.value })); toast('预览摄像头已更新'); } catch (err) { toast(t('toast_set_fail')); }
-};
-$('#haPinnedForm').onsubmit = async e => {
-  e.preventDefault();
-  try { take(await api('api/smarthome', { pinnedIds: $('#haPinned').value.trim() })); toast('焦点视界固定设备已保存'); } catch (err) { toast(t('toast_set_fail')); }
-};
 $('#adbPairForm').onsubmit = async e => {
   e.preventDefault();
   const btn = $('#adbPairBtn');
@@ -2193,6 +2197,68 @@ function renderWeatherExtra() {
   const rt = state.ratings || {};
   $('#omdbKey').placeholder = rt.omdbKeySet ? ('OMDb ' + (rt.omdbKeyMasked || '')) : t('omdb_key_ph');
   $('#traktClientId').placeholder = rt.traktClientIdSet ? ('Trakt ' + (rt.traktClientIdMasked || '')) : t('trakt_key_ph');
+  const vc = state.voice || {};
+  const vProv = ['dashscope', 'doubao', 'deepseek', 'custom', 'gemini'].includes(vc.provider) ? vc.provider : 'dashscope';
+  $('#voiceProvider').value = vProv;
+  const provLabels = {
+    dashscope: '阿里云百炼（含识屏）',
+    doubao: '火山方舟·豆包（含识屏）',
+    deepseek: 'DeepSeek',
+    custom: '自定义（OpenAI 兼容）',
+    gemini: 'Google Gemini Live（含识屏）',
+  };
+  const ttsLabels = {
+    'zh-CN-YunxiNeural': '云希（自然男声）',
+    'zh-CN-XiaoxiaoNeural': '晓晓（温柔女声）',
+    'zh-CN-XiaoyiNeural': '晓伊（活泼女声）',
+    'zh-CN-YunjianNeural': '云健（沉稳男声）',
+  };
+  const isDomestic = (vProv !== 'gemini');
+  $('#voiceProviderName').textContent = provLabels[vProv] || vProv;
+  $('#voiceDashForm').hidden = (vProv !== 'dashscope');
+  $('#voiceDoubaoForm').hidden = (vProv !== 'doubao');
+  $('#voiceDsForm').hidden = (vProv !== 'deepseek');
+  $('#voiceCustomForm').hidden = (vProv !== 'custom');
+  $('#voiceSpeechHead').hidden = !isDomestic;
+  $('#voiceSpeechList').hidden = !isDomestic;
+  $('#voiceSpeechFoot').hidden = !isDomestic;
+  $('#voiceGeminiForm').hidden = (vProv !== 'gemini');
+  $('#voiceDashKey').placeholder = vc.dashscopeKeySet ? ('百炼 ' + (vc.dashscopeKeyMasked || '')) : '阿里云百炼 API Key（qwen-flash + qwen-vl-plus 识屏）';
+  $('#voiceDoubaoKey').placeholder = vc.doubaoKeySet ? ('豆包 ' + (vc.doubaoKeyMasked || '')) : '火山方舟 API Key（豆包对话 + 识屏）';
+  if (vc.doubaoModel && !$('#voiceDoubaoModel').value) $('#voiceDoubaoModel').value = vc.doubaoModel;
+  $('#voiceDsKey').placeholder = vc.dsKeySet ? ('DeepSeek ' + (vc.dsKeyMasked || '')) : 'DeepSeek API Key（官方专线，支持识屏）';
+  if (vc.customBaseUrl && !$('#voiceCustomUrl').value) $('#voiceCustomUrl').value = vc.customBaseUrl;
+  $('#voiceCustomKey').placeholder = vc.customKeySet ? (vc.customKeyMasked || '已配置') : 'API Key';
+  if (vc.customModel && !$('#voiceCustomModel').value) $('#voiceCustomModel').value = vc.customModel;
+  $('#voiceXfAppId').placeholder = vc.xfAppId ? ('AppID ••••' + vc.xfAppId.slice(-4)) : '讯飞 AppID';
+  $('#voiceXfApiKey').placeholder = vc.xfApiKeySet ? ('APIKey ' + (vc.xfApiKeyMasked || '已配置')) : '讯飞 APIKey';
+  $('#voiceXfApiSecret').placeholder = vc.xfApiSecretSet ? ('APISecret ' + (vc.xfApiSecretMasked || '已配置')) : '讯飞 APISecret';
+  const ttsV = vc.ttsVoice || 'zh-CN-YunxiNeural';
+  $('#voiceTtsSelect').value = ttsV;
+  $('#voiceTtsName').textContent = ttsLabels[ttsV] || ttsV;
+  $('#voiceGeminiKey').placeholder = vc.geminiKeySet ? ('Gemini ' + (vc.geminiKeyMasked || '')) : 'Google AI Studio Gemini Key';
+  if (document.activeElement !== $('#voiceWakeWord')) $('#voiceWakeWord').value = vc.wakeWord || '';
+  renderVoiceBalance(vc.balance, vProv);
+  renderVoiceUsage(vc.usage);
+  const ha = state.smarthome || {};
+  if (document.activeElement !== $('#haUrl')) $('#haUrl').value = ha.url || '';
+  $('#haToken').placeholder = ha.tokenSet ? ('令牌已配置 ' + (ha.tokenMasked || '')) : '长期访问令牌（Long-Lived Token）';
+  if (document.activeElement !== $('#haPinned')) $('#haPinned').value = ha.pinnedIds || '';
+  const cams = ha.cameras || [];
+  $('#haCameraRow').hidden = cams.length === 0;
+  if (cams.length > 0) {
+    const sel = $('#haCameraSelect');
+    const cur = ha.cameraId || '';
+    sel.innerHTML = '<option value="">自动选择</option>' + cams.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+    sel.value = cur;
+    const picked = cams.find(c => c.id === cur);
+    $('#haCameraName').textContent = picked ? picked.name : '自动选择';
+  }
+  if (ha.connected) {
+    $('#haStatusFoot').textContent = '已连接到 Home Assistant（' + (ha.url || '') + '）。在桌面焦点停在「AC 家」即可查看实时状态与快捷开关，也可直接语音控制。';
+  } else if (ha.lastError) {
+    $('#haStatusFoot').textContent = '连接异常：' + ha.lastError;
+  }
 }
 document.querySelectorAll('#regionMode button').forEach(b => b.onclick = async () => {
   try {
@@ -2239,6 +2305,164 @@ $('#biliLogoutBtn').onclick = async () => {
     take(await api('api/bili/logout', {}));
     toast('已退出 B 站登录，已切回豆瓣 720p 预告');
   } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#voiceProvider').onchange = async e => {
+  try { take(await api('api/voice', { provider: e.target.value })); toast('语音服务商已切换'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#voiceDashForm').onsubmit = async e => {
+  e.preventDefault();
+  const k = $('#voiceDashKey').value.trim(); if (!k) return;
+  try { take(await api('api/voice', { dashscopeKey: k })); $('#voiceDashKey').value = ''; toast('阿里云百炼 Key 已保存'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#voiceDoubaoForm').onsubmit = async e => {
+  e.preventDefault();
+  const k = $('#voiceDoubaoKey').value.trim();
+  const m = $('#voiceDoubaoModel').value.trim();
+  const body = {};
+  if (k) body.doubaoKey = k;
+  body.doubaoModel = m;
+  if (!k && !m) return;
+  try { take(await api('api/voice', body)); $('#voiceDoubaoKey').value = ''; toast('火山方舟豆包配置已保存'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#voiceDsForm').onsubmit = async e => {
+  e.preventDefault();
+  const k = $('#voiceDsKey').value.trim(); if (!k) return;
+  try { take(await api('api/voice', { dsKey: k })); $('#voiceDsKey').value = ''; toast('DeepSeek Key 已保存'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#voiceCustomForm').onsubmit = async e => {
+  e.preventDefault();
+  const u = $('#voiceCustomUrl').value.trim();
+  const k = $('#voiceCustomKey').value.trim();
+  const m = $('#voiceCustomModel').value.trim();
+  const body = {};
+  if (u) body.customBaseUrl = u;
+  if (k) body.customKey = k;
+  if (m) body.customModel = m;
+  if (!Object.keys(body).length) return;
+  try { take(await api('api/voice', body)); $('#voiceCustomKey').value = ''; toast('自定义接口配置已保存'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#voiceTtsSelect').onchange = async e => {
+  try { take(await api('api/voice', { ttsVoice: e.target.value })); toast('播报音色已切换'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#voiceXfForm').onsubmit = async e => {
+  e.preventDefault();
+  const xfAppId = $('#voiceXfAppId').value.trim();
+  const xfApiKey = $('#voiceXfApiKey').value.trim();
+  const xfApiSecret = $('#voiceXfApiSecret').value.trim();
+  const body = {};
+  if (xfAppId) body.xfAppId = xfAppId;
+  if (xfApiKey) body.xfApiKey = xfApiKey;
+  if (xfApiSecret) body.xfApiSecret = xfApiSecret;
+  if (!Object.keys(body).length) return;
+  try { take(await api('api/voice', body)); $('#voiceXfAppId').value = ''; $('#voiceXfApiKey').value = ''; $('#voiceXfApiSecret').value = ''; toast('讯飞语音配置已保存'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#voiceGeminiForm').onsubmit = async e => {
+  e.preventDefault();
+  const k = $('#voiceGeminiKey').value.trim(); if (!k) return;
+  try { take(await api('api/voice', { geminiKey: k })); $('#voiceGeminiKey').value = ''; toast('Gemini Key 已保存'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#voiceWakeWordForm').onsubmit = async e => {
+  e.preventDefault();
+  const w = $('#voiceWakeWord').value.trim();
+  try { take(await api('api/voice', { wakeWord: w })); toast(w ? ('唤醒词已设为「' + w + '」') : '已关闭唤醒词（仅遥控器语音键唤醒）'); } catch (err) { toast(t('toast_set_fail')); }
+};
+function fmtTokens(n) {
+  n = Number(n || 0);
+  if (n >= 1000000) return (n / 1000000).toFixed(2) + 'M';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+  return String(n);
+}
+function renderVoiceUsage(u) {
+  if (!u) return;
+  $('#voiceUsageVal').textContent = '今日 ' + (u.todayCalls || 0) + ' 次 · ' + fmtTokens(u.todayTokens) + ' tok';
+  $('#voiceUsageSub').textContent = '累计 ' + (u.totalCalls || 0) + ' 次（' + fmtTokens(u.totalTokens) + ' tok）';
+  $('#voiceIflytekUsageVal').textContent = (u.todayIflytekCalls || 0) + ' / 500 次';
+}
+const balanceConsoleUrls = {
+  dashscope: 'https://billing-cost.console.aliyun.com/home',
+  doubao: 'https://console.volcengine.com/finance/fund/overview',
+  deepseek: 'https://platform.deepseek.com/top_up',
+  gemini: 'https://aistudio.google.com/apikey',
+};
+function renderVoiceBalance(b, prov) {
+  const valEl = $('#voiceBalanceVal');
+  const subEl = $('#voiceBalanceSub');
+  const btnEl = $('#voiceBalanceBtn');
+  const linkEl = $('#voiceBalanceLink');
+  const canQuery = (prov === 'deepseek' || prov === 'custom');
+  if (!canQuery) {
+    valEl.textContent = '';
+    subEl.textContent = prov === 'dashscope' ? '阿里云百炼需在官方费用中心查看余额'
+      : prov === 'doubao' ? '火山方舟需在官方费用中心查看余额'
+      : 'Gemini 额度请在 Google AI Studio 查看';
+    btnEl.style.display = 'none';
+    linkEl.style.display = '';
+    linkEl.href = balanceConsoleUrls[prov] || '#';
+    return;
+  }
+  btnEl.style.display = '';
+  linkEl.style.display = 'none';
+  if (!b || b.provider !== prov) {
+    valEl.textContent = '—';
+    subEl.textContent = '点击右侧「刷新」查询实时余额';
+    if (!window._autoBalProv || window._autoBalProv !== prov) {
+      window._autoBalProv = prov;
+      fetchVoiceBalance(true);
+    }
+    return;
+  }
+  if (!b.supported) {
+    valEl.textContent = '不支持';
+    subEl.textContent = b.detailText || '该接口未开放余额查询';
+    return;
+  }
+  if (!b.ok && b.error) {
+    valEl.textContent = '查询失败';
+    subEl.textContent = b.error;
+    return;
+  }
+  valEl.textContent = b.balanceText || '—';
+  subEl.textContent = b.detailText || '实时余额';
+}
+async function fetchVoiceBalance(silent) {
+  const btnEl = $('#voiceBalanceBtn');
+  if (btnEl.disabled) return;
+  btnEl.disabled = true;
+  btnEl.textContent = '查询中…';
+  try {
+    const res = await api('api/voice/balance', {});
+    if (res && res.usage) renderVoiceUsage(res.usage);
+    renderVoiceBalance(res, (state.voice && state.voice.provider) || 'deepseek');
+    if (!silent) toast(res && res.ok && res.balanceText ? ('余额：' + res.balanceText) : (res && (res.error || res.detailText) || '已刷新'));
+  } catch (err) {
+    if (!silent) toast('查询余额失败');
+  } finally {
+    btnEl.disabled = false;
+    btnEl.textContent = '刷新';
+  }
+}
+$('#voiceBalanceBtn').onclick = () => fetchVoiceBalance(false);
+$('#haForm').onsubmit = async e => {
+  e.preventDefault();
+  const url = $('#haUrl').value.trim();
+  const token = $('#haToken').value.trim();
+  if (!url) { toast('请填写 Home Assistant 地址'); return; }
+  toast('正在测试连接 Home Assistant…');
+  try {
+    const r = await api('api/smarthome/test', { url, token });
+    toast(r.message || (r.ok ? '连接成功' : '连接失败'));
+    if (r.ok) {
+      $('#haToken').value = '';
+      setTimeout(async () => { try { take(await api('api/state')); } catch {} }, 600);
+    }
+  } catch (err) { toast('连接失败，请检查地址与网络'); }
+};
+$('#haCameraSelect').onchange = async e => {
+  try { take(await api('api/smarthome', { cameraId: e.target.value })); toast('预览摄像头已更新'); } catch (err) { toast(t('toast_set_fail')); }
+};
+$('#haPinnedForm').onsubmit = async e => {
+  e.preventDefault();
+  try { take(await api('api/smarthome', { pinnedIds: $('#haPinned').value.trim() })); toast('焦点视界固定设备已保存'); } catch (err) { toast(t('toast_set_fail')); }
 };
 $('#tmdbKeyForm').onsubmit = async e => {
   e.preventDefault();
@@ -2990,7 +3214,6 @@ function render() {
   renderScreensaver();
   renderMore();
   renderWeatherExtra();
-  renderSlimming();
   renderInputs();
   renderArrange(false);
 }

@@ -93,6 +93,7 @@
     <string name="support_wechat_coffee">WeChat Tip ☕️</string>
     <string name="support_alipay_coffee">Alipay Tip ☕️</string>
     <string name="action_close">Close</string>
+    <string name="cc_voice_assistant">Voice Assistant</string>
     <string name="wp_title">Personalize</string>
     <string name="wp_wallpaper">Wallpaper</string>
     <string name="wp_weather">Weather</string>

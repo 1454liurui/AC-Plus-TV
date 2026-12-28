@@ -33,6 +33,7 @@ import com.acplus.tv.R
 import com.acplus.tv.SystemSlimmingActivity
 import com.acplus.tv.SMART_HOME_TILE_KEY
 import com.acplus.tv.STORE_TILE_KEY
+import com.acplus.tv.VOICE_TILE_KEY
 import com.acplus.tv.WEATHER_TILE_KEY
 import com.acplus.tv.tmdb.TmdbTrending
 import com.acplus.tv.weather.Weather
@@ -276,6 +277,38 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val (ok, msg) = com.acplus.tv.WirelessAdb.pair(context.applicationContext, port, code)
                     json(JSONObject().put("ok", ok).put("message", msg))
                 }
+                session.method == Method.POST && path == "/api/voice" -> {
+                    val f = form(session)
+                    onMain {
+                        com.acplus.tv.voice.VoiceConfig.update(
+                            provider = f["provider"]?.let { com.acplus.tv.voice.VoiceProvider.of(it) } ?: com.acplus.tv.voice.VoiceConfig.provider,
+                            dashscopeKey = f["dashscopeKey"],
+                            doubaoKey = f["doubaoKey"],
+                            doubaoModel = f["doubaoModel"],
+                            deepseekKey = f["dsKey"],
+                            customBaseUrl = f["customBaseUrl"],
+                            customKey = f["customKey"],
+                            customModel = f["customModel"],
+                            xfAppId = f["xfAppId"],
+                            xfApiKey = f["xfApiKey"],
+                            xfApiSecret = f["xfApiSecret"],
+                            ttsVoice = f["ttsVoice"],
+                            geminiKey = f["geminiKey"],
+                            wakeWord = f["wakeWord"],
+                        )
+                        com.acplus.tv.voice.VoiceUsage.clearCachedBalance()
+                        com.acplus.tv.voice.VoiceAssistant.resetStandbyProbe()
+                    }
+                    json(state())
+                }
+                session.method == Method.POST && path == "/api/voice/balance" -> {
+                    val bal = com.acplus.tv.voice.VoiceUsage.fetchBalance()
+                    json(
+                        bal.toJson().apply {
+                            put("usage", com.acplus.tv.voice.VoiceUsage.usageJson())
+                        },
+                    )
+                }
                 session.method == Method.POST && path == "/api/smarthome" -> {
                     val f = form(session)
                     val pinned = f["pinnedIds"]?.let { raw ->
@@ -421,6 +454,36 @@ class PhoneServer private constructor(private val context: Context, private val 
             })
             .put("regionMode", AerialSettings.regionMode.key)
             .put("biliLoggedIn", com.acplus.tv.settings.BilibiliLogin.loggedIn)
+            .put("voice", JSONObject().apply {
+                fun mask(s: String) = if (s.isEmpty()) "" else if (s.length <= 4) "••••" else "••••" + s.takeLast(4)
+                put("provider", com.acplus.tv.voice.VoiceConfig.provider.key)
+                put("dashscopeKeySet", com.acplus.tv.voice.VoiceConfig.dashscopeKey.isNotBlank())
+                put("dashscopeKeyMasked", mask(com.acplus.tv.voice.VoiceConfig.dashscopeKey))
+                put("doubaoKeySet", com.acplus.tv.voice.VoiceConfig.doubaoKey.isNotBlank())
+                put("doubaoKeyMasked", mask(com.acplus.tv.voice.VoiceConfig.doubaoKey))
+                put("doubaoModel", com.acplus.tv.voice.VoiceConfig.doubaoModel)
+                put("dsKeySet", com.acplus.tv.voice.VoiceConfig.deepseekKey.isNotBlank())
+                put("dsKeyMasked", mask(com.acplus.tv.voice.VoiceConfig.deepseekKey))
+                put("customBaseUrl", com.acplus.tv.voice.VoiceConfig.customBaseUrl)
+                put("customKeySet", com.acplus.tv.voice.VoiceConfig.customKey.isNotBlank())
+                put("customKeyMasked", mask(com.acplus.tv.voice.VoiceConfig.customKey))
+                put("customModel", com.acplus.tv.voice.VoiceConfig.customModel)
+                put("xfAppId", com.acplus.tv.voice.VoiceConfig.xfAppId)
+                put("xfApiKeySet", com.acplus.tv.voice.VoiceConfig.xfApiKey.isNotBlank())
+                put("xfApiKeyMasked", mask(com.acplus.tv.voice.VoiceConfig.xfApiKey))
+                put("xfApiSecretSet", com.acplus.tv.voice.VoiceConfig.xfApiSecret.isNotBlank())
+                put("xfApiSecretMasked", mask(com.acplus.tv.voice.VoiceConfig.xfApiSecret))
+                put("ttsVoice", com.acplus.tv.voice.VoiceConfig.ttsVoice)
+                put("geminiKeySet", com.acplus.tv.voice.VoiceConfig.geminiKey.isNotBlank())
+                put("geminiKeyMasked", mask(com.acplus.tv.voice.VoiceConfig.geminiKey))
+                put("wakeWord", com.acplus.tv.voice.VoiceConfig.wakeWord)
+                put("usage", com.acplus.tv.voice.VoiceUsage.usageJson())
+                com.acplus.tv.voice.VoiceUsage.lastBalance?.let { b ->
+                    if (b.providerKey == com.acplus.tv.voice.VoiceConfig.provider.key) {
+                        put("balance", b.toJson())
+                    }
+                }
+            })
             .put("smarthome", JSONObject().apply {
                 fun mask(s: String) = if (s.isEmpty()) "" else if (s.length <= 6) "••••" else "••••" + s.takeLast(6)
                 val ha = com.acplus.tv.smarthome.HomeAssistant
@@ -489,7 +552,7 @@ class PhoneServer private constructor(private val context: Context, private val 
     // The weather tile is synthetic: it lives only in AppCatalog.home, never
     // in loaded or pinnedSources, so installed() refuses it. The three icon
     // endpoints below accept it as well; every other endpoint keeps installed().
-    private fun iconTarget(pkg: String) = installed(pkg) || pkg == WEATHER_TILE_KEY || pkg == STORE_TILE_KEY || pkg == SMART_HOME_TILE_KEY
+    private fun iconTarget(pkg: String) = installed(pkg) || pkg == WEATHER_TILE_KEY || pkg == STORE_TILE_KEY || pkg == VOICE_TILE_KEY || pkg == SMART_HOME_TILE_KEY
 
     private fun tile(pkg: String, own: Boolean = false): Response {
         val app = (AppCatalog.pinnedSources + AppCatalog.loaded + AppCatalog.folders + AppCatalog.home + AppCatalog.hiddenApps).firstOrNull { it.key == pkg } ?: return text(Response.Status.NOT_FOUND, "")
@@ -515,6 +578,12 @@ class PhoneServer private constructor(private val context: Context, private val 
                     android.graphics.drawable.BitmapDrawable(
                         android.content.res.Resources.getSystem(),
                         com.acplus.tv.store.QuickStore.buildStoreTileBanner(TileArtFactory.W, TileArtFactory.H),
+                    )
+                )
+                pkg == VOICE_TILE_KEY -> TileArtFactory.fromBanner(
+                    android.graphics.drawable.BitmapDrawable(
+                        android.content.res.Resources.getSystem(),
+                        com.acplus.tv.voice.buildVoiceTileBanner(TileArtFactory.W, TileArtFactory.H),
                     )
                 )
                 pkg == SMART_HOME_TILE_KEY -> TileArtFactory.fromBanner(

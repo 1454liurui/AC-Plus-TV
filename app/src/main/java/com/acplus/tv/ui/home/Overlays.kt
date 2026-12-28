@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.acplus.tv.R
 import com.acplus.tv.SMART_HOME_TILE_KEY
 import com.acplus.tv.STORE_TILE_KEY
+import com.acplus.tv.VOICE_TILE_KEY
 import com.acplus.tv.WEATHER_TILE_KEY
 import com.acplus.tv.apps.AppEntry
 import com.acplus.tv.apps.CustomIcons
@@ -252,7 +253,7 @@ fun AppMenu(
                                 }
                                 // Synthetic built-in tiles have no real package: App Info would open
                                 // system settings for a package that does not exist.
-                                val isSynthetic = shownApp.key == WEATHER_TILE_KEY || shownApp.key == STORE_TILE_KEY || shownApp.key == SMART_HOME_TILE_KEY
+                                val isSynthetic = shownApp.key == WEATHER_TILE_KEY || shownApp.key == STORE_TILE_KEY || shownApp.key == VOICE_TILE_KEY || shownApp.key == SMART_HOME_TILE_KEY
                                 if (shownApp.key == STORE_TILE_KEY || (shownApp.shortcut == null && !isSynthetic)) {
                                     MenuRow(Glyph.Shield, stringResource(R.string.menu_grant_install), { onGrantInstall(shownApp.key) })
                                 }
@@ -260,7 +261,7 @@ fun AppMenu(
                             }
                             // Synthetic built-in tiles must never become the boot target: there is no
                             // activity to launch when the TV turns on.
-                            if (shownApp.key != WEATHER_TILE_KEY && shownApp.key != STORE_TILE_KEY && shownApp.key != SMART_HOME_TILE_KEY) {
+                            if (shownApp.key != WEATHER_TILE_KEY && shownApp.key != STORE_TILE_KEY && shownApp.key != VOICE_TILE_KEY && shownApp.key != SMART_HOME_TILE_KEY) {
                                 val boots = shownApp.source?.let { it.id == AerialSettings.bootSource } ?: (shownApp.key == AerialSettings.bootApp)
                                 MenuRow(
                                     if (boots) Glyph.Check else Glyph.Power,

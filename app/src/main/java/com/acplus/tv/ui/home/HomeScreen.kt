@@ -85,6 +85,7 @@ import com.acplus.tv.Overlay
 import com.acplus.tv.WallpaperFocus
 import com.acplus.tv.SMART_HOME_TILE_KEY
 import com.acplus.tv.STORE_TILE_KEY
+import com.acplus.tv.VOICE_TILE_KEY
 import com.acplus.tv.WEATHER_TILE_KEY
 import com.acplus.tv.R
 import com.acplus.tv.ui.weather.WeatherPage
@@ -997,6 +998,7 @@ fun HomeScreen(
                                         WEATHER_TILE_KEY -> vm.overlay = Overlay.Weather
                                         STORE_TILE_KEY -> vm.overlay = Overlay.QuickStore
                                         SMART_HOME_TILE_KEY -> vm.overlay = Overlay.SmartHome
+                                        VOICE_TILE_KEY -> com.acplus.tv.voice.VoiceAssistant.toggleSession()
                                         else -> onLaunch(entry, null)
                                     }
                                 },
@@ -1253,6 +1255,9 @@ fun HomeScreen(
                                         indexAfterOverlay = index
                                         vm.overlay = Overlay.SmartHome
                                     }
+                                    else if (app.key == VOICE_TILE_KEY) {
+                                        com.acplus.tv.voice.VoiceAssistant.toggleSession()
+                                    }
                                     else {
                                         val folder = app.folder
                                         if (folder == null) onLaunch(app, bounds)
@@ -1393,6 +1398,15 @@ fun HomeScreen(
             )
         }
 
+        LaunchedEffect(vm.resumed, vm.screensaverVisible, trailerPlaying, vm.overlay) {
+            com.acplus.tv.voice.VoiceAssistant.setHomeIdleForHandsFree(
+                vm.resumed && !vm.screensaverVisible && !trailerPlaying && vm.overlay == Overlay.None,
+            )
+        }
+        com.acplus.tv.voice.VoiceOverlay(
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+
         AnimatedVisibility(
             visible = moving != null,
             enter = fadeIn(tween(200, easing = Motion.EaseOut)) + slideInVertically(tween(260, easing = Motion.EaseOut)) { it / 2 },
@@ -1469,6 +1483,10 @@ fun HomeScreen(
                 if (app.key == WEATHER_TILE_KEY) vm.overlay = Overlay.Weather
                 else if (app.key == STORE_TILE_KEY) vm.overlay = Overlay.QuickStore
                 else if (app.key == SMART_HOME_TILE_KEY) vm.overlay = Overlay.SmartHome
+                else if (app.key == VOICE_TILE_KEY) {
+                    vm.overlay = Overlay.None
+                    com.acplus.tv.voice.VoiceAssistant.toggleSession()
+                }
                 else onLaunch(app, bounds)
             },
             onLongPress = { app, bounds ->

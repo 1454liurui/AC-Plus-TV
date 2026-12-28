@@ -45,9 +45,13 @@ android {
             versionNameSuffix = "-beta"
             manifestPlaceholders["appName"] = "AC+ Beta"
             manifestPlaceholders["appBanner"] = "@drawable/banner_beta"
+            manifestPlaceholders["guardName"] = "AC+ Beta 桌面守护"
+            manifestPlaceholders["voiceName"] = "AC+ Beta 语音助手"
         } else {
             manifestPlaceholders["appName"] = "@string/app_name"
             manifestPlaceholders["appBanner"] = "@drawable/banner"
+            manifestPlaceholders["guardName"] = "@string/guard_name"
+            manifestPlaceholders["voiceName"] = "@string/cc_voice_assistant"
         }
         if (project.hasProperty("testPkg")) {
             applicationIdSuffix = ".test"

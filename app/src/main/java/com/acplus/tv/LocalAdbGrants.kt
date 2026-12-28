@@ -162,9 +162,43 @@ object LocalAdbGrants {
         return items.joinToString(":")
     }
 
-    /** Execute a single shell command over local/wireless ADB (used by App Switcher force-stop). */
+    /** Execute a single shell command over local/wireless ADB (used by App Switcher & Voice Assistant). */
     fun runShellSync(context: Context, command: String): String =
         Adb.connect(context.applicationContext, 8_000) {}.use { it.shell(command) }
+
+    /**
+     * Silently grants full AI voice assistant permissions via local ADB (non-destructive merge):
+     * - VoiceAccessibilityService (read/click UI in any third-party app without wiping existing services)
+     * - VoiceNotificationListener (now-playing media metadata & control)
+     * - SYSTEM_ALERT_WINDOW & RECORD_AUDIO
+     */
+    fun ensureVoiceFullPermissions(context: Context): Boolean {
+        val app = context.applicationContext
+        val pkg = app.packageName
+        val accSvc = "$pkg/com.acplus.tv.voice.VoiceAccessibilityService"
+        val nlSvc = "$pkg/com.acplus.tv.voice.VoiceNotificationListener"
+        return runCatching {
+            Adb.connect(app, 8_000) {}.use { adb ->
+                val curAcc = adb.shell("settings get secure enabled_accessibility_services")
+                if (!curAcc.contains(accSvc)) {
+                    val mergedAcc = mergeColonList(curAcc, accSvc)
+                    adb.shell("settings put secure enabled_accessibility_services \"$mergedAcc\"")
+                }
+                adb.shell("settings put secure accessibility_enabled 1")
+                adb.shell("cmd notification allow_listener $nlSvc")
+                val curNl = adb.shell("settings get secure enabled_notification_listeners")
+                if (!curNl.contains(nlSvc)) {
+                    val mergedNl = mergeColonList(curNl, nlSvc)
+                    adb.shell("settings put secure enabled_notification_listeners \"$mergedNl\"")
+                }
+                adb.shell("appops set $pkg SYSTEM_ALERT_WINDOW allow")
+                adb.shell("appops set $pkg REQUEST_INSTALL_PACKAGES allow")
+                adb.shell("appops set $pkg ACCESS_RESTRICTED_SETTINGS allow")
+                adb.shell("pm grant $pkg android.permission.RECORD_AUDIO")
+                true
+            }
+        }.onFailure { Log.w(TAG, "ensureVoiceFullPermissions failed: ${it.message}") }.getOrDefault(false)
+    }
 
     private val selfInstallGrantAttempted = AtomicBoolean(false)
 
