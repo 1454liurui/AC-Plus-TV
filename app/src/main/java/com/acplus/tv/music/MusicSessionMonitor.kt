@@ -741,7 +741,14 @@ object MusicNowPlaying {
             stitchGhcpWindowLyrics(gs.lines, gs.activeLine)
             effectiveLyrics = ghcpStitchedLyrics
             effectiveForcedIdx = ghcpActiveIdx
-        } else if (cachedLyricsFromSession && ghcpStitchedLyrics.isNotEmpty()) {
+        } else if (!gs.isActiveTrack) {
+            // Track failed to play / went idle: clear previous track's lyrics while keeping stage mounted
+            resetGhcpLyricStitcher()
+            cachedLyrics = emptyList()
+            cachedLyricsLoading = false
+            effectiveLyrics = emptyList()
+            effectiveForcedIdx = -1
+        } else if (cachedLyricsFromSession && ghcpStitchedLyrics.isNotEmpty() && !trackChanged) {
             effectiveLyrics = ghcpStitchedLyrics
             effectiveForcedIdx = ghcpActiveIdx
         } else if (!cachedLyricsFromSession) {
@@ -800,7 +807,7 @@ object MusicNowPlaying {
             }
         }
 
-        if (trackChanged && !hasAppLyrics) {
+        if (trackChanged && !hasAppLyrics && gs.isActiveTrack) {
             val ctx = appContext
             if (ctx != null) {
                 // Wait briefly in case the GHCP player sends its own lyrics right after track switch;
