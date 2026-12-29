@@ -72,6 +72,20 @@ object WirelessAdb {
         }
     }
 
+    private const val PREFS_WIRELESS = "wireless_adb"
+    private const val KEY_PAIRED = "paired"
+
+    /** True once the user has completed Android 11+ 6-digit wireless debugging pairing. */
+    @JvmStatic
+    fun hasPairedKey(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        val app = context.applicationContext
+        val p = app.getSharedPreferences(PREFS_WIRELESS, Context.MODE_PRIVATE)
+        return p.getBoolean(KEY_PAIRED, false) &&
+            File(app.filesDir, KEY_FILE).exists() &&
+            File(app.filesDir, CERT_FILE).exists()
+    }
+
     /**
      * Discover the current Android 11+ Wireless Debugging connect port via mDNS
      * (`_adb-tls-connect._tcp`) and open a TLS 1.3 ADB session.
@@ -81,9 +95,18 @@ object WirelessAdb {
     @Throws(IOException::class)
     fun connectTls(context: Context, timeoutMs: Long = 5_000L): ShellSession? {
         if (Build.VERSION.SDK_INT < 30) return null
-        val mgr = getManager(context)
+        val app = context.applicationContext
+        val mgr = getManager(app)
         return try {
-            val ok = mgr.connectTls(context.applicationContext, timeoutMs)
+            var ok = mgr.connectTls(app, timeoutMs)
+            if (!ok) {
+                // Fallback: explicitly discover `_adb-tls-connect._tcp.` via NsdManager and connect to 127.0.0.1:port
+                val tlsPort = discoverServicePort(app, SERVICE_CONNECT_TLS, 3_000L)
+                if (tlsPort in 1..65535) {
+                    Log.i(TAG, "connectTls fallback via NsdManager port=$tlsPort")
+                    ok = mgr.connect("127.0.0.1", tlsPort)
+                }
+            }
             if (!ok) return null
             object : ShellSession {
                 override fun shell(command: String): String {
@@ -145,6 +168,8 @@ object WirelessAdb {
             val mgr = getManager(context)
             val ok = mgr.pair("127.0.0.1", resolvedPort, code)
             if (ok) {
+                context.applicationContext.getSharedPreferences(PREFS_WIRELESS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(KEY_PAIRED, true).apply()
                 Log.i(TAG, "wireless ADB paired on 127.0.0.1:$resolvedPort")
                 true to "无线调试配对成功！现在可以在电视上直接使用「设为主屏幕」「系统瘦身」与一键赋权"
             } else {

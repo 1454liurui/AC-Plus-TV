@@ -1,0 +1,306 @@
+package com.acplus.tv.music
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
+import android.util.Log
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * GHCP 1 (com.gentv.tv.home.BIND_CONTENT) music player client.
+ *
+ * Allows AC+ Music Stage to display live title, artist, album artwork, synced lyrics,
+ * progress bar, and playback controls for GHCP 1 music apps such as QishuiMusicTV
+ * (com.earthpanda.qishuimusictv) that do not publish standard Android MediaSessions.
+ */
+object GhcpMusicBridge {
+    private const val TAG = "ACPlusGhcpMusic"
+    private const val ACTION_BIND_CONTENT = "com.gentv.tv.home.BIND_CONTENT"
+    private const val META_PROTOCOL_MAJOR = "com.gentv.tv.home.PROTOCOL_MAJOR"
+    private const val META_CONTENT_SERVICE = "com.gentv.tv.home.CONTENT_SERVICE"
+
+    private const val MSG_REQUEST = 1
+    private const val MSG_SNAPSHOT = 2
+    private const val MSG_MUSIC_STATE = 4
+    private const val MSG_MUSIC_COMMAND = 5
+
+    data class GhcpState(
+        val packageName: String,
+        val title: String,
+        val artist: String,
+        val status: String, // playing | paused | loading | idle
+        val positionSec: Int,
+        val durationSec: Int,
+        val lines: List<String>,
+        val activeLine: Int,
+        val imageUri: String?,
+        val seekable: Boolean,
+    ) {
+        val isPlaying: Boolean get() = status == "playing"
+        val isActiveTrack: Boolean get() = (status == "playing" || status == "paused") && title.isNotBlank()
+        val currentLyric: String?
+            get() = lines.getOrNull(activeLine)?.takeIf { it.isNotBlank() }
+    }
+
+    private data class Endpoint(
+        val packageName: String,
+        val activityComponent: ComponentName,
+        val serviceComponent: ComponentName,
+    )
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val tokenGen = AtomicInteger(1)
+    private val endpointCache = ConcurrentHashMap<String, Endpoint?>()
+
+    private var appContext: Context? = null
+    private var boundPkg: String? = null
+    private var boundEndpoint: Endpoint? = null
+    private var activeToken: Int = 0
+    private var remoteMessenger: Messenger? = null
+    private var confirmedMusicTemplate: Boolean = false
+    private var connection: ServiceConnection? = null
+
+    @Volatile var currentState: GhcpState? = null
+        private set
+
+    private var onStateCallback: ((GhcpState?) -> Unit)? = null
+
+    private val incomingMessenger = Messenger(
+        Handler(Looper.getMainLooper()) { msg ->
+            handleIncoming(msg)
+            true
+        },
+    )
+
+    fun init(context: Context, onState: (GhcpState?) -> Unit) {
+        appContext = context.applicationContext
+        onStateCallback = onState
+    }
+
+    /** Called when Dock focus changes to [pkg] (or null). Binds GHCP 1 music apps on demand. */
+    fun onFocusPackage(pkg: String?) {
+        val ctx = appContext ?: return
+        if (pkg == null) return
+        if (pkg == boundPkg && connection != null) return
+
+        val ep = resolveEndpoint(ctx, pkg)
+        if (ep == null) {
+            // If we were bound to another app that is NOT currently playing, release it cleanly
+            val cur = currentState
+            if (boundPkg != null && (cur == null || !cur.isPlaying)) {
+                unbind()
+            }
+            return
+        }
+        bind(ctx, ep)
+    }
+
+    fun onHomeResumed(focusedPkg: String?) {
+        if (focusedPkg != null) onFocusPackage(focusedPkg)
+    }
+
+    fun onHomePaused() {
+        // Keep active playback connection alive so returning to Home shows instant state;
+        // only unbind if idle.
+        val cur = currentState
+        if (cur == null || !cur.isActiveTrack) {
+            unbind()
+        }
+    }
+
+    fun sendCommand(action: String, positionSec: Int? = null): Boolean {
+        val remote = remoteMessenger ?: return false
+        val token = activeToken
+        if (token == 0) return false
+        return runCatching {
+            remote.send(
+                Message.obtain(null, MSG_MUSIC_COMMAND).apply {
+                    arg1 = token
+                    data = Bundle().apply {
+                        putString("action", action)
+                        if (positionSec != null) putInt("position", positionSec.coerceAtLeast(0))
+                    }
+                },
+            )
+            true
+        }.onFailure { e ->
+            Log.w(TAG, "sendCommand($action) failed: ${e.message}")
+        }.getOrDefault(false)
+    }
+
+    fun unbind() {
+        val ctx = appContext
+        val conn = connection
+        connection = null
+        remoteMessenger = null
+        boundPkg = null
+        boundEndpoint = null
+        activeToken = 0
+        confirmedMusicTemplate = false
+        if (ctx != null && conn != null) {
+            runCatching { ctx.unbindService(conn) }
+        }
+        if (currentState != null) {
+            currentState = null
+            onStateCallback?.invoke(null)
+        }
+    }
+
+    private fun bind(ctx: Context, ep: Endpoint) {
+        unbind()
+        boundPkg = ep.packageName
+        boundEndpoint = ep
+        val token = tokenGen.incrementAndGet()
+        activeToken = token
+
+        val conn = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+                if (activeToken != token || boundPkg != ep.packageName) return
+                val remote = Messenger(service)
+                remoteMessenger = remote
+                val ok = runCatching {
+                    remote.send(
+                        Message.obtain(null, MSG_REQUEST).apply {
+                            arg1 = token
+                            replyTo = incomingMessenger
+                            data = Bundle().apply {
+                                putInt("protocolMajor", 1)
+                                putString("component", ep.activityComponent.flattenToShortString())
+                                putInt("musicPlayer", 1)
+                                putInt("musicSeek", 1)
+                            }
+                        },
+                    )
+                    true
+                }.onFailure { e ->
+                    Log.w(TAG, "GHCP REQUEST failed for ${ep.packageName}: ${e.message}")
+                }.getOrDefault(false)
+                if (!ok) unbind()
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                if (activeToken == token) {
+                    remoteMessenger = null
+                    currentState = null
+                    onStateCallback?.invoke(null)
+                }
+            }
+        }
+
+        val intent = Intent(ACTION_BIND_CONTENT).setComponent(ep.serviceComponent)
+        val ok = runCatching {
+            ctx.bindService(intent, conn, Context.BIND_AUTO_CREATE)
+        }.onFailure { e ->
+            Log.w(TAG, "bindService failed for ${ep.packageName}: ${e.message}")
+        }.getOrDefault(false)
+
+        if (ok) {
+            connection = conn
+            Log.i(TAG, "bound GHCP music service: ${ep.serviceComponent.flattenToShortString()}")
+        } else {
+            boundPkg = null
+            boundEndpoint = null
+            activeToken = 0
+        }
+    }
+
+    private fun handleIncoming(msg: Message) {
+        val pkg = boundPkg ?: return
+        if (msg.arg1 != activeToken) return
+        val data = msg.data ?: return
+        when (msg.what) {
+            MSG_SNAPSHOT -> {
+                val raw = data.getString("snapshot") ?: return
+                val template = runCatching { JSONObject(raw).optString("template") }.getOrDefault("")
+                if (template == "music_player") {
+                    confirmedMusicTemplate = true
+                    Log.i(TAG, "GHCP music_player confirmed for $pkg")
+                } else {
+                    // Not a music player (e.g. a store grid) — unbind cleanly so we don't hold resources
+                    Log.i(TAG, "GHCP template='$template' for $pkg (not music_player), unbinding")
+                    unbind()
+                }
+            }
+            MSG_MUSIC_STATE -> {
+                val raw = data.getString("state") ?: return
+                val parsed = parseState(pkg, raw) ?: return
+                confirmedMusicTemplate = true
+                currentState = parsed
+                onStateCallback?.invoke(parsed)
+            }
+        }
+    }
+
+    private fun parseState(pkg: String, raw: String): GhcpState? = runCatching {
+        val obj = JSONObject(raw)
+        val linesArr = obj.optJSONArray("lines")
+        val lines = ArrayList<String>(5)
+        if (linesArr != null) {
+            for (i in 0 until linesArr.length()) {
+                lines.add(linesArr.optString(i, "").trim())
+            }
+        }
+        GhcpState(
+            packageName = pkg,
+            title = obj.optString("title", "").trim(),
+            artist = obj.optString("artist", "").trim(),
+            status = obj.optString("status", "idle").trim(),
+            positionSec = obj.optInt("position", 0).coerceAtLeast(0),
+            durationSec = obj.optInt("duration", 0).coerceAtLeast(0),
+            lines = lines,
+            activeLine = obj.optInt("activeLine", -1),
+            imageUri = obj.optString("image", "").trim().takeIf { it.isNotEmpty() },
+            seekable = obj.optBoolean("seekable", false),
+        )
+    }.onFailure { e ->
+        Log.w(TAG, "parseState failed: ${e.message}")
+    }.getOrNull()
+
+    private fun resolveEndpoint(ctx: Context, pkg: String): Endpoint? {
+        if (endpointCache.containsKey(pkg)) return endpointCache[pkg]
+        val pm = ctx.packageManager
+        val found = runCatching {
+            // Find the package's launcher activity with GHCP protocolMajor == 1 & contentService metadata
+            val intents = listOf(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(pkg),
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(pkg),
+            )
+            var ep: Endpoint? = null
+            for (intent in intents) {
+                val activities = pm.queryIntentActivities(intent, PackageManager.GET_META_DATA)
+                for (ri in activities) {
+                    val ai = ri.activityInfo ?: continue
+                    val meta = ai.metaData ?: continue
+                    if (meta.getInt(META_PROTOCOL_MAJOR, 0) != 1) continue
+                    val svcName = meta.getString(META_CONTENT_SERVICE)?.trim().orEmpty()
+                    if (svcName.isEmpty()) continue
+                    val resolvedSvc = if (svcName.startsWith(".")) pkg + svcName else svcName
+                    val svcComp = ComponentName(pkg, resolvedSvc)
+                    val svcIntent = Intent(ACTION_BIND_CONTENT).setComponent(svcComp)
+                    if (pm.resolveService(svcIntent, 0) != null) {
+                        ep = Endpoint(
+                            packageName = pkg,
+                            activityComponent = ComponentName(pkg, ai.name),
+                            serviceComponent = svcComp,
+                        )
+                        break
+                    }
+                }
+                if (ep != null) break
+            }
+            ep
+        }.getOrNull()
+        endpointCache[pkg] = found
+        return found
+    }
+}

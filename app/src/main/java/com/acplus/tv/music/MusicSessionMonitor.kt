@@ -119,6 +119,7 @@ object MusicNowPlaying {
         mainHandler.removeCallbacks(settleRefreshRunnable)
         if (started) {
             refreshSessions()
+            GhcpMusicBridge.onHomeResumed(preferredFocusPkg)
             mainHandler.postDelayed(settleRefreshRunnable, HOME_SETTLE_MS + 30L)
         }
     }
@@ -126,6 +127,7 @@ object MusicNowPlaying {
     fun onHomePaused() {
         homeResumed = false
         mainHandler.removeCallbacks(settleRefreshRunnable)
+        GhcpMusicBridge.onHomePaused()
     }
 
     /** True when the active track reports a valid duration (enables focusable seek bar). */
@@ -218,8 +220,14 @@ object MusicNowPlaying {
     fun focusPackage(pkg: String?) {
         if (preferredFocusPkg == pkg) return
         preferredFocusPkg = pkg
+        GhcpMusicBridge.onFocusPackage(pkg)
         if (pkg != null && pkg in controllersByPkg) {
             bindController(controllersByPkg[pkg])
+        } else {
+            val ghcp = GhcpMusicBridge.currentState
+            if (pkg != null && ghcp != null && ghcp.packageName == pkg && ghcp.isActiveTrack) {
+                applyGhcpState(ghcp)
+            }
         }
     }
 
@@ -261,7 +269,19 @@ object MusicNowPlaying {
 
     fun togglePlayPause() {
         mainHandler.removeCallbacks(resumeAfterSkipRunnable)
-        val ctrl = activeController ?: return
+        val ctrl = activeController
+        if (ctrl == null) {
+            val ghcp = GhcpMusicBridge.currentState
+            if (ghcp != null && ghcp.packageName == activePackage) {
+                val cmd = when {
+                    ghcp.isPlaying -> "pause"
+                    ghcp.isActiveTrack -> "play"
+                    else -> "start"
+                }
+                GhcpMusicBridge.sendCommand(cmd)
+            }
+            return
+        }
         val tc = ctrl.transportControls
         val playing = isPlayingState(ctrl.playbackState)
         val media3 = isMedia3Session(ctrl)
@@ -278,7 +298,14 @@ object MusicNowPlaying {
     private var pendingSecondPrevRunnable: Runnable? = null
 
     fun skipToPrevious() {
-        val ctrl = activeController ?: return
+        val ctrl = activeController
+        if (ctrl == null) {
+            val ghcp = GhcpMusicBridge.currentState
+            if (ghcp != null && ghcp.packageName == activePackage) {
+                GhcpMusicBridge.sendCommand("previous")
+            }
+            return
+        }
         val wasPlaying = isPlayingState(ctrl.playbackState)
         val media3 = isMedia3Session(ctrl)
         val posMs = nowPlaying?.currentPositionMs() ?: 0L
@@ -312,7 +339,14 @@ object MusicNowPlaying {
     }
 
     fun skipToNext() {
-        val ctrl = activeController ?: return
+        val ctrl = activeController
+        if (ctrl == null) {
+            val ghcp = GhcpMusicBridge.currentState
+            if (ghcp != null && ghcp.packageName == activePackage) {
+                GhcpMusicBridge.sendCommand("next")
+            }
+            return
+        }
         val wasPlaying = isPlayingState(ctrl.playbackState)
         val media3 = isMedia3Session(ctrl)
         Log.i(TAG, "skipToNext -> pkg=${ctrl.packageName} wasPlaying=$wasPlaying media3=$media3 actions=${ctrl.playbackState?.actions}")
@@ -328,7 +362,16 @@ object MusicNowPlaying {
     }
 
     fun seekBy(deltaMs: Long, targetMs: Long) {
-        val ctrl = activeController ?: return
+        val ctrl = activeController
+        if (ctrl == null) {
+            val ghcp = GhcpMusicBridge.currentState
+            if (ghcp != null && ghcp.packageName == activePackage) {
+                val dur = nowPlaying?.durationMs ?: 0L
+                val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
+                GhcpMusicBridge.sendCommand("seek", positionSec = (clamped / 1000L).toInt())
+            }
+            return
+        }
         val cur = nowPlaying
         val dur = cur?.durationMs ?: 0L
         val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
@@ -372,6 +415,9 @@ object MusicNowPlaying {
         started = true
         appContext = context.applicationContext
         mediaSessionManager = appContext?.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+        appContext?.let { ctx ->
+            GhcpMusicBridge.init(ctx) { state -> onGhcpMusicState(state) }
+        }
         registerSessionListener()
         refreshSessions()
         mainHandler.removeCallbacks(periodicRefresh)
@@ -384,6 +430,7 @@ object MusicNowPlaying {
         mainHandler.removeCallbacks(resumeAfterSkipRunnable)
         pendingSecondPrevRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingSecondPrevRunnable = null
+        GhcpMusicBridge.unbind()
         detachController()
         if (sessionListenerRegistered) {
             runCatching { mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionsChangedListener) }
@@ -548,7 +595,18 @@ object MusicNowPlaying {
             if (pkg !in byPkg) byPkg[pkg] = c
         }
         controllersByPkg = byPkg
-        activePackages = byPkg.keys.toSet()
+        val ghcp = GhcpMusicBridge.currentState?.takeIf { it.isActiveTrack }
+        activePackages = buildSet {
+            addAll(byPkg.keys)
+            if (ghcp != null) add(ghcp.packageName)
+        }
+
+        // If the currently focused Dock app is an active GHCP 1 music player (e.g. QishuiMusicTV),
+        // let GHCP drive the Music Stage directly instead of a stale/different MediaSession.
+        if (ghcp != null && (preferredFocusPkg == ghcp.packageName || byPkg.isEmpty())) {
+            applyGhcpState(ghcp)
+            return
+        }
 
         // Prefer the currently focused Dock app if it has a verified background-playing session,
         // so a paused background app (e.g. NetEase) can NEVER steal the stage from myMusic.
@@ -561,6 +619,130 @@ object MusicNowPlaying {
             ?: eligible.firstOrNull { isPausedState(it.playbackState) && hasTrackTitle(it.metadata) }
 
         bindController(chosen)
+    }
+
+    private var lastGhcpImageUri: String? = null
+
+    private fun onGhcpMusicState(gs: GhcpMusicBridge.GhcpState?) {
+        val activeGhcp = gs?.takeIf { it.isActiveTrack }
+        activePackages = buildSet {
+            addAll(controllersByPkg.keys)
+            if (activeGhcp != null) add(activeGhcp.packageName)
+        }
+        if (activeGhcp == null) {
+            if (activeController == null && activePackage != null && activePackage !in controllersByPkg) {
+                activePackage = null
+                hasDuration = false
+                frostedBackdrop = null
+                nowPlaying = null
+                lastGhcpImageUri = null
+            }
+            return
+        }
+        if (activeController == null || preferredFocusPkg == activeGhcp.packageName || activePackage == activeGhcp.packageName) {
+            applyGhcpState(activeGhcp)
+        }
+    }
+
+    private fun applyGhcpState(gs: GhcpMusicBridge.GhcpState) {
+        if (activeController != null) detachController()
+        val pkg = gs.packageName
+        val durMs = gs.durationSec * 1000L
+        val posMs = gs.positionSec * 1000L
+        val trackKey = "$pkg|${gs.title}|${gs.artist}"
+        val trackChanged = (trackKey != fetchedTrackKey)
+        if (trackChanged) {
+            fetchedTrackKey = trackKey
+            cachedArtwork = null
+            cachedPalette = AlbumPalette()
+            cachedLyrics = emptyList()
+            cachedInstrumental = false
+            cachedLyricsLoading = true
+            cachedLyricsFromSession = false
+            lastGhcpImageUri = null
+        }
+
+        val liveLine = gs.currentLyric
+        activePackage = pkg
+        hasDuration = durMs > 0L
+        nowPlaying = NowPlayingState(
+            packageName = pkg,
+            title = gs.title,
+            artist = gs.artist,
+            album = "",
+            durationMs = durMs,
+            isPlaying = gs.isPlaying,
+            positionMs = posMs,
+            positionUpdateRealtimeMs = SystemClock.elapsedRealtime(),
+            playbackSpeed = if (gs.isPlaying) 1f else 0f,
+            artwork = cachedArtwork,
+            palette = cachedPalette,
+            lyrics = cachedLyrics,
+            isInstrumental = cachedInstrumental,
+            liveLyricLine = liveLine,
+            lyricsLoading = cachedLyricsLoading && liveLine == null,
+            trackKey = trackKey,
+        )
+
+        val imgUri = gs.imageUri
+        if (!imgUri.isNullOrBlank() && imgUri != lastGhcpImageUri) {
+            lastGhcpImageUri = imgUri
+            val ctx = appContext
+            if (ctx != null) {
+                ioExecutor.execute {
+                    val bmp = runCatching {
+                        ctx.contentResolver.openInputStream(Uri.parse(imgUri))?.use { ins ->
+                            BitmapFactory.decodeStream(ins)
+                        }
+                    }.getOrNull()
+                    if (bmp != null) {
+                        val pal = extractPalette(bmp)
+                        val frosted = buildFrostedPaletteBitmap(pal)
+                        mainHandler.post {
+                            if (fetchedTrackKey == trackKey) {
+                                cachedArtwork = bmp
+                                cachedPalette = pal
+                                frostedBackdrop = frosted
+                                nowPlaying = nowPlaying?.copy(artwork = bmp, palette = pal)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (trackChanged) {
+            val ctx = appContext
+            if (ctx != null) {
+                ioExecutor.execute {
+                    val res = runCatching {
+                        LyricsRepository.fetchSync(
+                            context = ctx,
+                            title = gs.title,
+                            artist = gs.artist,
+                            durationMs = durMs,
+                            needCover = false,
+                        )
+                    }.getOrNull()
+                    mainHandler.post {
+                        if (fetchedTrackKey == trackKey) {
+                            cachedLyricsLoading = false
+                            if (res != null && res.lines.isNotEmpty()) {
+                                cachedLyrics = res.lines
+                                cachedInstrumental = res.isInstrumental
+                                nowPlaying = nowPlaying?.copy(
+                                    lyrics = res.lines,
+                                    isInstrumental = res.isInstrumental,
+                                    lyricsLoading = false,
+                                )
+                            } else {
+                                nowPlaying = nowPlaying?.copy(lyricsLoading = false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun bindController(chosen: MediaController?) {

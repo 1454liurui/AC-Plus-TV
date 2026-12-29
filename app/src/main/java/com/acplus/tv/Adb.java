@@ -74,10 +74,26 @@ final class Adb implements Closeable {
     }
 
     static Adb connect(Context c, int approvalMs, Approval approval) throws IOException {
+        // 0. If the user already paired Android 11+ Wireless Debugging via 6-digit code,
+        // try TLS 1.3 FIRST so an unauthorized legacy TCP port 5555 never blocks a paired TV!
+        if (Build.VERSION.SDK_INT >= 30 && WirelessAdb.hasPairedKey(c)) {
+            try {
+                WirelessAdb.ShellSession tlsFirst = WirelessAdb.connectTls(c, 4500);
+                if (tlsFirst != null) return new Adb(tlsFirst);
+            } catch (IOException ignored) {
+                // Fall through to plain TCP / full fallback below
+            }
+        }
+
         KeyPair keys = keys(c);
-        // 1. Try traditional local TCP port 5555 first.
-        Adb plain5555 = tryConnectPlain(5555, keys, approvalMs, approval);
-        if (plain5555 != null) return plain5555;
+        IOException plainAuthError = null;
+        // 1. Try traditional local TCP port 5555.
+        try {
+            Adb plain5555 = tryConnectPlain(5555, keys, approvalMs, approval);
+            if (plain5555 != null) return plain5555;
+        } catch (IOException e) {
+            plainAuthError = e;
+        }
 
         // 2. Discover non-5555 local ADB ports (e.g. TCL random ADB port 38139 via getprop / mDNS).
         boolean sawTlsRequest = false;
@@ -88,6 +104,8 @@ final class Adb implements Closeable {
                 if (plain != null) return plain;
             } catch (TlsRequestedException e) {
                 sawTlsRequest = true;
+            } catch (IOException e) {
+                if (plainAuthError == null) plainAuthError = e;
             }
         }
 
@@ -97,6 +115,7 @@ final class Adb implements Closeable {
             if (tls != null) return new Adb(tls);
             if (sawTlsRequest) throw new IOException(MSG_PAIRING_REQUIRED);
         }
+        if (plainAuthError != null) throw plainAuthError;
         throw new IOException(MSG_PORT_CLOSED);
     }
 
