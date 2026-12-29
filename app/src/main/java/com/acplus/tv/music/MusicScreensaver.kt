@@ -468,6 +468,7 @@ internal fun MusicScreensaver(
                             positionMs = livePositionMs,
                             reducedMotion = reducedMotion,
                             modifier = Modifier.fillMaxSize(),
+                            forcedActiveIndex = state.forcedLyricIndex,
                         )
                     }
                 }

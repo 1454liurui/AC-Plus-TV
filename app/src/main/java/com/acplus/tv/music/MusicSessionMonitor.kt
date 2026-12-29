@@ -58,6 +58,7 @@ data class NowPlayingState(
     val artwork: Bitmap? = null,
     val palette: AlbumPalette = AlbumPalette(),
     val lyrics: List<LyricLine> = emptyList(),
+    val forcedLyricIndex: Int = -1,
     val isInstrumental: Boolean = false,
     val liveLyricLine: String? = null,
     val lyricsLoading: Boolean = false,
@@ -431,6 +432,7 @@ object MusicNowPlaying {
         pendingSecondPrevRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingSecondPrevRunnable = null
         cancelGhcpLyricFallback()
+        resetGhcpLyricStitcher()
         GhcpMusicBridge.unbind()
         detachController()
         if (sessionListenerRegistered) {
@@ -624,6 +626,16 @@ object MusicNowPlaying {
 
     private var lastGhcpImageUri: String? = null
     private var pendingGhcpLyricFallback: Runnable? = null
+    private val ghcpAccLines = ArrayList<String>()
+    private var ghcpStitchedLyrics: List<LyricLine> = emptyList()
+    private var ghcpActiveIdx: Int = -1
+    private var ghcpEpoch: Long = 0L
+
+    private fun resetGhcpLyricStitcher() {
+        ghcpAccLines.clear()
+        ghcpStitchedLyrics = emptyList()
+        ghcpActiveIdx = -1
+    }
 
     private fun cancelGhcpLyricFallback() {
         pendingGhcpLyricFallback?.let { mainHandler.removeCallbacks(it) }
@@ -638,6 +650,7 @@ object MusicNowPlaying {
         }
         if (activeGhcp == null) {
             cancelGhcpLyricFallback()
+            resetGhcpLyricStitcher()
             if (activeController == null && activePackage != null && activePackage !in controllersByPkg) {
                 activePackage = null
                 hasDuration = false
@@ -663,6 +676,7 @@ object MusicNowPlaying {
 
         if (trackChanged) {
             cancelGhcpLyricFallback()
+            resetGhcpLyricStitcher()
             fetchedTrackKey = trackKey
             cachedArtwork = null
             cachedPalette = AlbumPalette()
@@ -685,12 +699,18 @@ object MusicNowPlaying {
             cachedLyricsLoading = false
         }
 
-        val effectiveLyrics = if (hasAppLyrics) {
-            buildGhcpWindowLyrics(gs.lines, gs.activeLine, posMs)
+        val effectiveLyrics: List<LyricLine>
+        val effectiveForcedIdx: Int
+        if (hasAppLyrics) {
+            stitchGhcpWindowLyrics(gs.lines, gs.activeLine)
+            effectiveLyrics = ghcpStitchedLyrics
+            effectiveForcedIdx = ghcpActiveIdx
         } else if (!cachedLyricsFromSession) {
-            cachedLyrics
+            effectiveLyrics = cachedLyrics
+            effectiveForcedIdx = -1
         } else {
-            emptyList()
+            effectiveLyrics = emptyList()
+            effectiveForcedIdx = -1
         }
         activePackage = pkg
         hasDuration = durMs > 0L
@@ -707,6 +727,7 @@ object MusicNowPlaying {
             artwork = cachedArtwork,
             palette = cachedPalette,
             lyrics = effectiveLyrics,
+            forcedLyricIndex = effectiveForcedIdx,
             isInstrumental = cachedInstrumental,
             liveLyricLine = null,
             lyricsLoading = cachedLyricsLoading && effectiveLyrics.isEmpty(),
@@ -784,29 +805,89 @@ object MusicNowPlaying {
     }
 
     /**
-     * Converts GHCP 1's 5-line rolling lyric window (prev2, prev1, current, next1, next2) into
-     * timestamped [LyricLine]s anchored at [posMs] so [SyncedLyricsStage] highlights [activeLine]
-     * and smoothly displays surrounding context lines when full LRC is unavailable.
+     * Incrementally stitches GHCP 1's sliding 5-line lyric window into a monotonic, stable
+     * [LyricLine] list for the current track so [SyncedLyricsStage] never removes top items,
+     * never churns LazyColumn keys on 1s progress ticks, and spring-scrolls smoothly line by line.
      */
-    private fun buildGhcpWindowLyrics(lines: List<String>, activeLine: Int, posMs: Long): List<LyricLine> {
-        val anchor = posMs.coerceAtLeast(1000L)
-        val activeIdx = activeLine.coerceIn(0, (lines.size - 1).coerceAtLeast(0))
-        val out = ArrayList<LyricLine>(lines.size)
+    private fun stitchGhcpWindowLyrics(lines: List<String>, activeLine: Int) {
+        val window = ArrayList<String>(lines.size)
+        var activeOffset = -1
         for (i in lines.indices) {
             val text = lines[i].trim()
             if (text.isEmpty()) continue
-            val ts = when {
-                i < activeIdx -> (anchor - (activeIdx - i) * 4000L).coerceAtLeast(0L)
-                i == activeIdx -> (anchor - 100L).coerceAtLeast(0L)
-                else -> anchor + (i - activeIdx) * 60_000L
-            }
-            out.add(LyricLine(timeMs = ts, text = text))
+            if (i == activeLine) activeOffset = window.size
+            window.add(text)
         }
-        return out
+        if (window.isEmpty()) return
+        if (activeOffset < 0) activeOffset = 0
+
+        if (ghcpAccLines.isEmpty()) {
+            ghcpEpoch++
+            ghcpAccLines.addAll(window)
+            val base = ghcpEpoch * 1_000_000L
+            ghcpStitchedLyrics = window.mapIndexed { idx, txt ->
+                LyricLine(timeMs = base + idx * 1_000L, text = txt)
+            }
+            ghcpActiveIdx = activeOffset
+            return
+        }
+
+        // Find the alignment start index closest to where the current window should sit.
+        val expectedStart = (ghcpActiveIdx - activeOffset).coerceAtLeast(0)
+        val minOverlap = min(2, window.size)
+        var bestStart = -1
+        var bestDist = Int.MAX_VALUE
+        for (s in 0 until ghcpAccLines.size) {
+            val overlap = min(window.size, ghcpAccLines.size - s)
+            if (overlap < minOverlap) continue
+            var matches = true
+            for (k in 0 until overlap) {
+                if (ghcpAccLines[s + k] != window[k]) {
+                    matches = false
+                    break
+                }
+            }
+            if (matches) {
+                val dist = kotlin.math.abs(s - expectedStart)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    bestStart = s
+                }
+            }
+        }
+
+        if (bestStart >= 0) {
+            val prevSize = ghcpAccLines.size
+            val neededEnd = bestStart + window.size
+            if (neededEnd > prevSize) {
+                val base = ghcpEpoch * 1_000_000L
+                val appended = ArrayList<LyricLine>(neededEnd)
+                appended.addAll(ghcpStitchedLyrics)
+                for (k in (prevSize - bestStart) until window.size) {
+                    val idx = ghcpAccLines.size
+                    val txt = window[k]
+                    ghcpAccLines.add(txt)
+                    appended.add(LyricLine(timeMs = base + idx * 1_000L, text = txt))
+                }
+                ghcpStitchedLyrics = appended
+            }
+            ghcpActiveIdx = (bestStart + activeOffset).coerceIn(0, ghcpAccLines.lastIndex)
+        } else {
+            // Seeked to an unseen part of the track: start a fresh monotonic epoch.
+            ghcpEpoch++
+            ghcpAccLines.clear()
+            ghcpAccLines.addAll(window)
+            val base = ghcpEpoch * 1_000_000L
+            ghcpStitchedLyrics = window.mapIndexed { idx, txt ->
+                LyricLine(timeMs = base + idx * 1_000L, text = txt)
+            }
+            ghcpActiveIdx = activeOffset
+        }
     }
 
     private fun bindController(chosen: MediaController?) {
         cancelGhcpLyricFallback()
+        resetGhcpLyricStitcher()
         if (chosen == null) {
             detachController()
             activePackage = null

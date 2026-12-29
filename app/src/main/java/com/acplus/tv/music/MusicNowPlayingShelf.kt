@@ -502,6 +502,7 @@ internal fun MusicNowPlayingShelf(
                             positionMs = livePositionMs,
                             reducedMotion = reducedMotion,
                             modifier = Modifier.fillMaxSize(),
+                            forcedActiveIndex = state.forcedLyricIndex,
                         )
                     }
                 }
@@ -1109,9 +1110,14 @@ internal fun SyncedLyricsStage(
     positionMs: Long,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
+    forcedActiveIndex: Int = -1,
 ) {
-    val activeIdx = remember(lyrics, positionMs / 100L) {
-        LyricsRepository.findActiveIndex(lyrics, positionMs).coerceAtLeast(0)
+    val activeIdx = remember(lyrics, positionMs / 100L, forcedActiveIndex) {
+        if (forcedActiveIndex >= 0 && lyrics.isNotEmpty()) {
+            forcedActiveIndex.coerceIn(0, lyrics.lastIndex)
+        } else {
+            LyricsRepository.findActiveIndex(lyrics, positionMs).coerceAtLeast(0)
+        }
     }
     val listState = rememberLazyListState()
 
