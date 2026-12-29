@@ -260,9 +260,11 @@ object VoiceAssistant {
         VoiceUsage.init(app)
         VoiceTts.init(app)
         started = true
-        scope.launch(Dispatchers.IO) {
-            com.acplus.tv.LocalAdbGrants.ensureVoiceFullPermissions(app)
-            withContext(Dispatchers.Main) { refreshStandby() }
+        if (VoiceConfig.isConfigured) {
+            scope.launch(Dispatchers.IO) {
+                com.acplus.tv.LocalAdbGrants.ensureVoiceFullPermissions(app)
+                withContext(Dispatchers.Main) { refreshStandby() }
+            }
         }
         refreshStandby()
     }

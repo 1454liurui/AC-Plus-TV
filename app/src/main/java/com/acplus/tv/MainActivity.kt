@@ -176,6 +176,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private var realStarted = false
+    private val audioPermLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) com.acplus.tv.voice.VoiceAssistant.toggleSession()
+    }
 
     private fun handOverToFirmwareFallbackHome(): Boolean {
         if (handedOverAtBoot) return false
@@ -256,11 +261,6 @@ class MainActivity : ComponentActivity() {
         TmdbTrending.init(this)
         Ratings.init(this)
         com.acplus.tv.voice.VoiceAssistant.init(this)
-        val audioPermLauncher = registerForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-        ) { granted ->
-            if (granted) com.acplus.tv.voice.VoiceAssistant.toggleSession()
-        }
         com.acplus.tv.voice.VoiceAssistant.onNeedAudioPermission = {
             runOnUiThread { audioPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO) }
         }
