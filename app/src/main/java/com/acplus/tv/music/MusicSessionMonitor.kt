@@ -208,6 +208,7 @@ object MusicNowPlaying {
     private val periodicRefresh = object : Runnable {
         override fun run() {
             if (!started) return
+            GhcpMusicBridge.ensureAlive(preferredFocusPkg)
             refreshSessions()
             mainHandler.postDelayed(this, 3_000L)
         }

@@ -70,6 +70,7 @@ object GhcpMusicBridge {
     private var remoteMessenger: Messenger? = null
     private var confirmedMusicTemplate: Boolean = false
     private var connection: ServiceConnection? = null
+    private var pendingCommand: Pair<String, Int?>? = null
 
     @Volatile var currentState: GhcpState? = null
         private set
@@ -88,11 +89,14 @@ object GhcpMusicBridge {
         onStateCallback = onState
     }
 
+    private fun isBinderAlive(): Boolean =
+        remoteMessenger?.binder?.isBinderAlive == true
+
     /** Called when Dock focus changes to [pkg] (or null). Binds GHCP 1 music apps on demand. */
     fun onFocusPackage(pkg: String?) {
         val ctx = appContext ?: return
         if (pkg == null) return
-        if (pkg == boundPkg && connection != null) return
+        if (pkg == boundPkg && connection != null && (remoteMessenger == null || isBinderAlive())) return
 
         val ep = resolveEndpoint(ctx, pkg)
         if (ep == null) {
@@ -106,8 +110,20 @@ object GhcpMusicBridge {
         bind(ctx, ep)
     }
 
+    /** Periodic health check: if the remote Binder died silently, immediately re-bind. */
+    fun ensureAlive(focusedPkg: String?) {
+        val ctx = appContext ?: return
+        val pkg = boundPkg ?: focusedPkg ?: return
+        if (connection != null && remoteMessenger != null && !isBinderAlive()) {
+            Log.w(TAG, "GHCP binder died for $pkg, re-binding")
+            val ep = boundEndpoint ?: resolveEndpoint(ctx, pkg) ?: return
+            bind(ctx, ep)
+        }
+    }
+
     fun onHomeResumed(focusedPkg: String?) {
         if (focusedPkg != null) onFocusPackage(focusedPkg)
+        ensureAlive(focusedPkg)
     }
 
     fun onHomePaused() {
@@ -120,10 +136,20 @@ object GhcpMusicBridge {
     }
 
     fun sendCommand(action: String, positionSec: Int? = null): Boolean {
-        val remote = remoteMessenger ?: return false
+        val remote = remoteMessenger
         val token = activeToken
-        if (token == 0) return false
-        return runCatching {
+        if (remote == null || token == 0 || !remote.binder.isBinderAlive) {
+            val ctx = appContext
+            val ep = boundEndpoint ?: boundPkg?.let { p -> ctx?.let { resolveEndpoint(it, p) } }
+            if (ctx != null && ep != null) {
+                Log.w(TAG, "sendCommand($action) binder unavailable for ${ep.packageName}, re-binding")
+                pendingCommand = action to positionSec
+                bind(ctx, ep)
+                return true
+            }
+            return false
+        }
+        val sent = runCatching {
             remote.send(
                 Message.obtain(null, MSG_MUSIC_COMMAND).apply {
                     arg1 = token
@@ -137,6 +163,16 @@ object GhcpMusicBridge {
         }.onFailure { e ->
             Log.w(TAG, "sendCommand($action) failed: ${e.message}")
         }.getOrDefault(false)
+        if (!sent) {
+            val ctx = appContext
+            val ep = boundEndpoint
+            if (ctx != null && ep != null) {
+                pendingCommand = action to positionSec
+                bind(ctx, ep)
+                return true
+            }
+        }
+        return sent
     }
 
     fun unbind() {
@@ -148,6 +184,7 @@ object GhcpMusicBridge {
         boundEndpoint = null
         activeToken = 0
         confirmedMusicTemplate = false
+        pendingCommand = null
         if (ctx != null && conn != null) {
             runCatching { ctx.unbindService(conn) }
         }
@@ -158,7 +195,9 @@ object GhcpMusicBridge {
     }
 
     private fun bind(ctx: Context, ep: Endpoint) {
+        val replay = pendingCommand
         unbind()
+        pendingCommand = replay
         boundPkg = ep.packageName
         boundEndpoint = ep
         val token = tokenGen.incrementAndGet()
@@ -186,14 +225,35 @@ object GhcpMusicBridge {
                 }.onFailure { e ->
                     Log.w(TAG, "GHCP REQUEST failed for ${ep.packageName}: ${e.message}")
                 }.getOrDefault(false)
-                if (!ok) unbind()
+                if (!ok) {
+                    unbind()
+                    return
+                }
+                val cmd = pendingCommand
+                if (cmd != null) {
+                    pendingCommand = null
+                    sendCommand(cmd.first, cmd.second)
+                }
             }
 
             override fun onServiceDisconnected(name: ComponentName?) {
                 if (activeToken == token) {
-                    remoteMessenger = null
-                    currentState = null
-                    onStateCallback?.invoke(null)
+                    Log.w(TAG, "GHCP service disconnected for ${ep.packageName}")
+                    unbind()
+                }
+            }
+
+            override fun onBindingDied(name: ComponentName?) {
+                if (activeToken == token) {
+                    Log.w(TAG, "GHCP binding died for ${ep.packageName}, re-binding")
+                    bind(ctx, ep)
+                }
+            }
+
+            override fun onNullBinding(name: ComponentName?) {
+                if (activeToken == token) {
+                    Log.w(TAG, "GHCP null binding for ${ep.packageName}")
+                    unbind()
                 }
             }
         }
