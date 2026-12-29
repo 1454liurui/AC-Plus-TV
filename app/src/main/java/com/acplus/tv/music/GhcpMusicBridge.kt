@@ -124,6 +124,34 @@ object GhcpMusicBridge {
     fun onHomeResumed(focusedPkg: String?) {
         if (focusedPkg != null) onFocusPackage(focusedPkg)
         ensureAlive(focusedPkg)
+        // Re-claim the GHCP session on every Home resume: some GHCP providers (e.g. QishuiMusicTV)
+        // hold only one active host session at a time, so opening another GHCP host (e.g. GenTV)
+        // silently replaces our replyTo/token while keeping our Binder alive. Re-sending MSG_REQUEST
+        // immediately re-registers AC+ as the active host with zero unbind/rebind flicker.
+        val remote = remoteMessenger
+        val ep = boundEndpoint
+        if (remote != null && ep != null && remote.binder.isBinderAlive) {
+            val token = tokenGen.incrementAndGet()
+            activeToken = token
+            val ok = runCatching {
+                remote.send(
+                    Message.obtain(null, MSG_REQUEST).apply {
+                        arg1 = token
+                        replyTo = incomingMessenger
+                        data = Bundle().apply {
+                            putInt("protocolMajor", 1)
+                            putString("component", ep.activityComponent.flattenToShortString())
+                            putInt("musicPlayer", 1)
+                            putInt("musicSeek", 1)
+                        }
+                    },
+                )
+                true
+            }.getOrDefault(false)
+            if (!ok) {
+                appContext?.let { bind(it, ep) }
+            }
+        }
     }
 
     fun onHomePaused() {
