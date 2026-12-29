@@ -650,11 +650,19 @@ object MusicNowPlaying {
     private var ghcpStitchedLyrics: List<LyricLine> = emptyList()
     private var ghcpActiveIdx: Int = -1
     private var ghcpEpoch: Long = 0L
+    private var lastGhcpRawWindow: List<String> = emptyList()
+    private var staleCarryoverWindow: List<String>? = null
 
-    private fun resetGhcpLyricStitcher() {
+    private fun resetGhcpLyricStitcher(preserveCarryover: Boolean = false) {
+        staleCarryoverWindow = if (preserveCarryover && lastGhcpRawWindow.isNotEmpty()) {
+            lastGhcpRawWindow
+        } else {
+            null
+        }
         ghcpAccLines.clear()
         ghcpStitchedLyrics = emptyList()
         ghcpActiveIdx = -1
+        if (!preserveCarryover) lastGhcpRawWindow = emptyList()
     }
 
     private fun cancelGhcpLyricFallback() {
@@ -708,19 +716,32 @@ object MusicNowPlaying {
         val effectivePlaying = if (gs.isLoading) (prevState?.isPlaying ?: true) else gs.isPlaying
         val trackKey = "$pkg|$effectiveTitle|$effectiveArtist"
         val trackChanged = (trackKey != fetchedTrackKey)
-        val hasAppLyrics = gs.lines.any { it.isNotBlank() }
-
+        val rawWindow = gs.lines.map { it.trim() }.filter { it.isNotEmpty() }
         if (trackChanged) {
             cancelGhcpLyricFallback()
-            resetGhcpLyricStitcher()
+            resetGhcpLyricStitcher(preserveCarryover = true)
             fetchedTrackKey = trackKey
             cachedArtwork = null
             cachedPalette = AlbumPalette()
             cachedLyrics = emptyList()
             cachedInstrumental = false
-            cachedLyricsLoading = !hasAppLyrics
-            cachedLyricsFromSession = hasAppLyrics
+            cachedLyricsLoading = false
+            cachedLyricsFromSession = false
             lastGhcpImageUri = null
+        }
+
+        // Guard against GHCP players that forget to clear the previous track's `lines` array
+        // when switching to an unplayable/loading track: ignore any window identical to the
+        // previous track's last window until genuinely new lyrics arrive.
+        val isStaleCarryover = rawWindow.isNotEmpty() && rawWindow == staleCarryoverWindow
+        val hasAppLyrics = rawWindow.isNotEmpty() && !isStaleCarryover
+        if (hasAppLyrics) {
+            staleCarryoverWindow = null
+            lastGhcpRawWindow = rawWindow
+        }
+        if (trackChanged) {
+            cachedLyricsLoading = !hasAppLyrics && gs.isPlaying
+            cachedLyricsFromSession = hasAppLyrics
         }
 
         // Strict priority rule: app-provided lyrics ALWAYS win.
@@ -807,7 +828,7 @@ object MusicNowPlaying {
             }
         }
 
-        if (trackChanged && !hasAppLyrics && gs.isActiveTrack) {
+        if (trackChanged && !hasAppLyrics && gs.isPlaying) {
             val ctx = appContext
             if (ctx != null) {
                 // Wait briefly in case the GHCP player sends its own lyrics right after track switch;
