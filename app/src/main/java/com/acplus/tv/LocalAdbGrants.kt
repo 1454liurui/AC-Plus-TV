@@ -219,11 +219,13 @@ object LocalAdbGrants {
     private val selfInstallGrantAttempted = AtomicBoolean(false)
 
     /**
-     * Silently grants REQUEST_INSTALL_PACKAGES to AC+ itself via local ADB when missing,
-     * so built-in App Store / in-app updates work without manual Settings prompts.
+     * Silently grants REQUEST_INSTALL_PACKAGES to AC+ itself via local ADB on Android 8–10.
+     * On Android 11+ (API 30+), AOSP AppOpsService calls ActivityManager.killUid() whenever
+     * OP_REQUEST_INSTALL_PACKAGES changes, which would kill the launcher mid-use; so on API 30+
+     * we never call appops set REQUEST_INSTALL_PACKAGES on ourselves silently.
      */
     fun ensureSelfInstallPermissionSilently(context: Context) {
-        if (Build.VERSION.SDK_INT < 26) return
+        if (Build.VERSION.SDK_INT < 26 || Build.VERSION.SDK_INT >= 30) return
         val app = context.applicationContext
         if (app.packageManager.canRequestPackageInstalls()) return
         if (!selfInstallGrantAttempted.compareAndSet(false, true)) return
@@ -250,6 +252,11 @@ object LocalAdbGrants {
         onResult: (Boolean, String) -> Unit,
     ) {
         val app = context.applicationContext
+        if (targetPkg == app.packageName && Build.VERSION.SDK_INT >= 26 && app.packageManager.canRequestPackageInstalls()) {
+            val prefix = if (!label.isNullOrBlank()) "「$label」" else ""
+            post { onResult(true, "${prefix}已拥有安装软件权限") }
+            return
+        }
         runAdb(
             context = app,
             onWaiting = onWaiting,
@@ -280,8 +287,10 @@ object LocalAdbGrants {
             context = app,
             onWaiting = onWaiting,
             action = { adb, pkg ->
+                // NEVER call `appops set $pkg REQUEST_INSTALL_PACKAGES allow` here:
+                // on Android 11+ (API 30+), AOSP AppOpsService immediately kills the launcher
+                // process via killUid() before any set-home-activity command can even run!
                 adb.shell("appops set $pkg ACCESS_RESTRICTED_SETTINGS allow")
-                adb.shell("appops set $pkg REQUEST_INSTALL_PACKAGES allow")
                 // 1. 设为默认主屏幕（仅标准版；NoHome 版无 HOME 声明，跳过）
                 val vendor = detectVendor()
                 if (BuildConfig.FLAVOR == "standard") {
