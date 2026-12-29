@@ -92,6 +92,9 @@ object GhcpMusicBridge {
     private fun isBinderAlive(): Boolean =
         remoteMessenger?.binder?.isBinderAlive == true
 
+    fun isServiceAliveFor(pkg: String?): Boolean =
+        pkg != null && pkg == boundPkg && confirmedMusicTemplate && isBinderAlive()
+
     /** Called when Dock focus changes to [pkg] (or null). Binds GHCP 1 music apps on demand. */
     fun onFocusPackage(pkg: String?) {
         val ctx = appContext ?: return
@@ -100,9 +103,9 @@ object GhcpMusicBridge {
 
         val ep = resolveEndpoint(ctx, pkg)
         if (ep == null) {
-            // If we were bound to another app that is NOT currently active, release it cleanly
-            val cur = currentState
-            if (boundPkg != null && (cur == null || !cur.isActiveTrack)) {
+            // Keep the bound GHCP music service alive while its process is still running,
+            // even if the current track failed/went idle, so switching Dock icons never kills the Music Stage.
+            if (boundPkg != null && !isBinderAlive()) {
                 unbind()
             }
             return
@@ -155,10 +158,9 @@ object GhcpMusicBridge {
     }
 
     fun onHomePaused() {
-        // Keep active playback connection alive so returning to Home shows instant state;
-        // only unbind if idle.
-        val cur = currentState
-        if (cur == null || !cur.isActiveTrack) {
+        // Keep bound GHCP music service alive while its process is still running;
+        // only clean up if the Binder already died.
+        if (boundPkg != null && !isBinderAlive()) {
             unbind()
         }
     }

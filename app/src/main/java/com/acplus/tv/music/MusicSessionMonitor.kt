@@ -228,7 +228,9 @@ object MusicNowPlaying {
             bindController(controllersByPkg[pkg])
         } else {
             val ghcp = GhcpMusicBridge.currentState
-            if (pkg != null && ghcp != null && ghcp.packageName == pkg && ghcp.isActiveTrack) {
+            if (pkg != null && ghcp != null && ghcp.packageName == pkg &&
+                (ghcp.isActiveTrack || GhcpMusicBridge.isServiceAliveFor(pkg))
+            ) {
                 applyGhcpState(ghcp)
             }
         }
@@ -662,7 +664,8 @@ object MusicNowPlaying {
         controllersByPkg = byPkg
         val rawGhcp = GhcpMusicBridge.currentState
         val ghcp = rawGhcp?.takeIf {
-            it.isActiveTrack || (activeController == null && activePackage == it.packageName)
+            it.isActiveTrack || GhcpMusicBridge.isServiceAliveFor(it.packageName) ||
+                (activeController == null && activePackage == it.packageName)
         }
         activePackages = buildSet {
             addAll(byPkg.keys)
@@ -700,7 +703,10 @@ object MusicNowPlaying {
     }
 
     private var lastGhcpImageUri: String? = null
+    private val ghcpSeenTrackPkgs = HashSet<String>()
     private val ghcpAccLines = ArrayList<String>()
+
+    private fun hasHadGhcpTrackForPkg(pkg: String): Boolean = pkg in ghcpSeenTrackPkgs
     private var ghcpStitchedLyrics: List<LyricLine> = emptyList()
     private var ghcpActiveIdx: Int = -1
     private var ghcpEpoch: Long = 0L
@@ -719,8 +725,17 @@ object MusicNowPlaying {
         // If a track fails to play (e.g. VIP/network error) while the user is already on the Music Stage,
         // the GHCP player may briefly emit status="idle"/"error" with or without title. Keep the stage
         // mounted (just like MediaSession STATE_STOPPED) so the screen never flashes and focus stays on Next/Prev!
+        if (gs == null) {
+            ghcpSeenTrackPkgs.clear()
+        } else if (gs.isActiveTrack) {
+            ghcpSeenTrackPkgs.add(gs.packageName)
+        }
         val stageAlreadyMountedForPkg = gs != null && activePackage == gs.packageName && activeController == null
-        val activeGhcp = gs?.takeIf { it.isActiveTrack || (stageAlreadyMountedForPkg && it.packageName !in controllersByPkg) }
+        val serviceAliveForPkg = gs != null && GhcpMusicBridge.isServiceAliveFor(gs.packageName) &&
+            (stageAlreadyMountedForPkg || hasHadGhcpTrackForPkg(gs.packageName) || gs.title.isNotBlank())
+        val activeGhcp = gs?.takeIf {
+            it.isActiveTrack || ((stageAlreadyMountedForPkg || serviceAliveForPkg) && it.packageName !in controllersByPkg)
+        }
         activePackages = buildSet {
             addAll(controllersByPkg.keys)
             if (activeGhcp != null) add(activeGhcp.packageName)
