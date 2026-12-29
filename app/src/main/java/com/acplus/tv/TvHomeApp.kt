@@ -56,7 +56,20 @@ class TvHomeApp : Application() {
         TmdbTrending.init(this)
         Ratings.init(this)
         YoutubeSubs.init(this)
+        refreshPosterWallAndYoutubeIfStale()
         startSlotTick()
+    }
+
+    fun refreshPosterWallAndYoutubeIfStale() {
+        if (com.acplus.tv.tmdb.TmdbPosterWall.hasKey(this)) {
+            appScope.launch(Dispatchers.IO) {
+                val synced = com.acplus.tv.tmdb.TmdbPosterWall.syncPosterUrls(this@TvHomeApp)
+                if (synced.isNotEmpty()) {
+                    com.acplus.tv.tmdb.TmdbPosterWall.prefetchToDisk(this@TvHomeApp, synced)
+                }
+            }
+        }
+        appScope.launch(Dispatchers.IO) { YoutubeSubs.refreshAllIfStale() }
     }
 
     private fun startSlotTick() {
@@ -65,12 +78,8 @@ class TvHomeApp : Application() {
                 val now = System.currentTimeMillis()
                 val waitMs = (com.acplus.tv.system.RefreshSlots.nextSlotMs(now) - now).coerceAtLeast(1_000L)
                 delay(waitMs)
-                if (TmdbTrending.trendingGateOpen()) {
-                    TmdbTrending.refreshClockTick()
-                }
-                if (Wallpapers.selectedId == Wallpapers.AUTO) {
-                    appScope.launch(Dispatchers.IO) { YoutubeSubs.refreshAllIfStale() }
-                }
+                TmdbTrending.refreshClockTick()
+                refreshPosterWallAndYoutubeIfStale()
             }
         }
     }

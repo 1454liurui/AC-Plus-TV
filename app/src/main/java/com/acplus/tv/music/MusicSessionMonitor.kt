@@ -430,6 +430,7 @@ object MusicNowPlaying {
         mainHandler.removeCallbacks(resumeAfterSkipRunnable)
         pendingSecondPrevRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingSecondPrevRunnable = null
+        cancelGhcpLyricFallback()
         GhcpMusicBridge.unbind()
         detachController()
         if (sessionListenerRegistered) {
@@ -622,6 +623,12 @@ object MusicNowPlaying {
     }
 
     private var lastGhcpImageUri: String? = null
+    private var pendingGhcpLyricFallback: Runnable? = null
+
+    private fun cancelGhcpLyricFallback() {
+        pendingGhcpLyricFallback?.let { mainHandler.removeCallbacks(it) }
+        pendingGhcpLyricFallback = null
+    }
 
     private fun onGhcpMusicState(gs: GhcpMusicBridge.GhcpState?) {
         val activeGhcp = gs?.takeIf { it.isActiveTrack }
@@ -630,6 +637,7 @@ object MusicNowPlaying {
             if (activeGhcp != null) add(activeGhcp.packageName)
         }
         if (activeGhcp == null) {
+            cancelGhcpLyricFallback()
             if (activeController == null && activePackage != null && activePackage !in controllersByPkg) {
                 activePackage = null
                 hasDuration = false
@@ -651,26 +659,39 @@ object MusicNowPlaying {
         val posMs = gs.positionSec * 1000L
         val trackKey = "$pkg|${gs.title}|${gs.artist}"
         val trackChanged = (trackKey != fetchedTrackKey)
+        val hasAppLyrics = gs.lines.any { it.isNotBlank() }
+
         if (trackChanged) {
+            cancelGhcpLyricFallback()
             fetchedTrackKey = trackKey
             cachedArtwork = null
             cachedPalette = AlbumPalette()
             cachedLyrics = emptyList()
             cachedInstrumental = false
-            cachedLyricsLoading = true
-            cachedLyricsFromSession = false
+            cachedLyricsLoading = !hasAppLyrics
+            cachedLyricsFromSession = hasAppLyrics
             lastGhcpImageUri = null
         }
 
-        // Prefer full synced LRC when available; otherwise synthesize a 5-line rolling window
-        // from GHCP's native prev2/prev1/current/next1/next2 lines so the Music Stage ALWAYS
-        // renders multi-line Apple Music rolling lyrics instead of a single line!
-        val ghcpWindowLyrics = if (cachedLyrics.isEmpty() && gs.lines.any { it.isNotBlank() }) {
+        // Strict priority rule: app-provided lyrics ALWAYS win.
+        // If the GHCP player provides its own lyrics (even a 5-line rolling window), render them
+        // directly and NEVER run third-party online matching. Only fall back to online matching
+        // if the app provides no lyrics at all.
+        if (hasAppLyrics) {
+            cancelGhcpLyricFallback()
+            cachedLyricsFromSession = true
+            cachedLyrics = emptyList()
+            cachedInstrumental = false
+            cachedLyricsLoading = false
+        }
+
+        val effectiveLyrics = if (hasAppLyrics) {
             buildGhcpWindowLyrics(gs.lines, gs.activeLine, posMs)
+        } else if (!cachedLyricsFromSession) {
+            cachedLyrics
         } else {
             emptyList()
         }
-        val effectiveLyrics = if (cachedLyrics.isNotEmpty()) cachedLyrics else ghcpWindowLyrics
         activePackage = pkg
         hasDuration = durMs > 0L
         nowPlaying = NowPlayingState(
@@ -719,37 +740,45 @@ object MusicNowPlaying {
             }
         }
 
-        if (trackChanged) {
+        if (trackChanged && !hasAppLyrics) {
             val ctx = appContext
             if (ctx != null) {
-                ioExecutor.execute {
-                    val res = runCatching {
-                        LyricsRepository.fetchSync(
-                            context = ctx,
-                            title = gs.title,
-                            artist = gs.artist,
-                            durationMs = durMs,
-                            needCover = false,
-                        )
-                    }.getOrNull()
-                    mainHandler.post {
-                        if (fetchedTrackKey == trackKey) {
-                            cachedLyricsLoading = false
-                            if (res != null && res.lines.isNotEmpty()) {
-                                cachedLyrics = res.lines
-                                cachedInstrumental = res.isInstrumental
-                                nowPlaying = nowPlaying?.copy(
-                                    lyrics = res.lines,
-                                    isInstrumental = res.isInstrumental,
-                                    liveLyricLine = null,
-                                    lyricsLoading = false,
-                                )
-                            } else {
-                                nowPlaying = nowPlaying?.copy(lyricsLoading = false)
+                // Wait briefly in case the GHCP player sends its own lyrics right after track switch;
+                // only fall back to online matching if the app genuinely provides no lyrics.
+                val fallback = Runnable {
+                    pendingGhcpLyricFallback = null
+                    if (fetchedTrackKey != trackKey || cachedLyricsFromSession) return@Runnable
+                    ioExecutor.execute {
+                        val res = runCatching {
+                            LyricsRepository.fetchSync(
+                                context = ctx,
+                                title = gs.title,
+                                artist = gs.artist,
+                                durationMs = durMs,
+                                needCover = false,
+                            )
+                        }.getOrNull()
+                        mainHandler.post {
+                            if (fetchedTrackKey == trackKey && !cachedLyricsFromSession) {
+                                cachedLyricsLoading = false
+                                if (res != null && res.lines.isNotEmpty()) {
+                                    cachedLyrics = res.lines
+                                    cachedInstrumental = res.isInstrumental
+                                    nowPlaying = nowPlaying?.copy(
+                                        lyrics = res.lines,
+                                        isInstrumental = res.isInstrumental,
+                                        liveLyricLine = null,
+                                        lyricsLoading = false,
+                                    )
+                                } else {
+                                    nowPlaying = nowPlaying?.copy(lyricsLoading = false)
+                                }
                             }
                         }
                     }
                 }
+                pendingGhcpLyricFallback = fallback
+                mainHandler.postDelayed(fallback, 1_500L)
             }
         }
     }
@@ -777,6 +806,7 @@ object MusicNowPlaying {
     }
 
     private fun bindController(chosen: MediaController?) {
+        cancelGhcpLyricFallback()
         if (chosen == null) {
             detachController()
             activePackage = null

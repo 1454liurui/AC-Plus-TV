@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
             vm.refreshNetwork()
             Weather.refreshIfStale(networkCameUp = true)
             TmdbTrending.refreshIfStale()
+            (application as? TvHomeApp)?.refreshPosterWallAndYoutubeIfStale()
             Updates.checkIfStale(networkCameUp = true)
         }
         override fun onLost(network: Network) = runOnUiThread { vm.refreshNetwork() }

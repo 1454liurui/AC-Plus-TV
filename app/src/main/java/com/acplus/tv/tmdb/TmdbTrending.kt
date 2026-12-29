@@ -29,7 +29,6 @@ import com.acplus.tv.apps.YoutubeSubs
 import com.acplus.tv.ratings.OmdbRatings
 import com.acplus.tv.ratings.Ratings
 import com.acplus.tv.settings.AerialSettings
-import com.acplus.tv.wallpaper.ScreensaverMode
 import com.acplus.tv.wallpaper.SharedCacheEvictor
 import com.acplus.tv.wallpaper.Wallpapers
 import kotlinx.coroutines.CancellationException
@@ -102,9 +101,6 @@ object TmdbTrending {
     var currentIndex by mutableIntStateOf(0)
 
     val hasContent: Boolean get() = items.isNotEmpty()
-
-    fun trendingGateOpen(): Boolean =
-        Wallpapers.isTrending() || Wallpapers.screensaver == ScreensaverMode.Trending
 
     private lateinit var app: Context
     private lateinit var launcherPrefs: SharedPreferences
@@ -221,7 +217,6 @@ object TmdbTrending {
     private var prefetchJob: Job? = null
     private fun prefetch(list: List<TmdbItem>) {
         if (list.isEmpty()) return
-        if (!trendingGateOpen()) return
         prefetchJob?.cancel()
         TrendingImages.cancelPrefetch()
         prefetchJob = scope.launch {
@@ -266,7 +261,6 @@ object TmdbTrending {
 
     private fun refreshRatingsStale(allowOmdb: Boolean, force: Boolean = false) {
         if (AerialSettings.isChinaMode) return
-        if (!trendingGateOpen()) return
         val list = items
         if (list.isEmpty()) return
         scope.launch { Ratings.refreshAll(list, allowOmdb, force) }
@@ -446,7 +440,6 @@ object TmdbTrending {
 
     private fun refresh(langChanged: Boolean = false) {
         if (!::launcherPrefs.isInitialized) return
-        if (!trendingGateOpen()) return
         val chinaMode = AerialSettings.isChinaMode
         val key = if (chinaMode) "" else launcherPrefs.getString(KEY_TMDB_KEY, "").orEmpty().trim()
         if (!chinaMode && key.isEmpty()) return
