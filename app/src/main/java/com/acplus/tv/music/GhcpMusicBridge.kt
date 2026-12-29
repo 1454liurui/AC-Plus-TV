@@ -58,7 +58,6 @@ object GhcpMusicBridge {
         val serviceComponent: ComponentName,
     )
 
-    private val mainHandler = Handler(Looper.getMainLooper())
     private val tokenGen = AtomicInteger(1)
     private val endpointCache = ConcurrentHashMap<String, Endpoint?>()
 

@@ -890,6 +890,7 @@ private class FrameReader(private val context: android.content.Context) {
 }
 
 internal suspend fun keyFrameDecodedInApp(context: android.content.Context, id: String, atMs: Long, w: Int, h: Int, quiet: Boolean = false): com.acplus.tv.wallpaper.FilmKeyFrame.Frame? {
+    if (com.acplus.tv.wallpaper.FilmKeyFrame.paused) return null
     val film = Aerials.all(context).firstOrNull { it.id == id } ?: return null
     val started = android.os.SystemClock.elapsedRealtime()
     val frame = try {

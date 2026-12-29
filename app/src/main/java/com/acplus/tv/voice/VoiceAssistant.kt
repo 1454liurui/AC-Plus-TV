@@ -20,8 +20,6 @@ import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -51,7 +49,6 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.sqrt
@@ -1606,7 +1603,7 @@ object VoiceAssistant {
                 }
                 role == "assistant" && (m.optJSONArray("tool_calls")?.length() ?: 0) > 0 -> {
                     val expectedIds = HashSet<String>()
-                    val arr = m.optJSONArray("tool_calls")!!
+                    val arr = m.optJSONArray("tool_calls") ?: run { i++; continue }
                     for (k in 0 until arr.length()) {
                         arr.optJSONObject(k)?.optString("id")?.takeIf { it.isNotEmpty() }?.let { expectedIds.add(it) }
                     }

@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
-import android.view.KeyEvent
 import com.acplus.tv.LocalAdbGrants
 import com.acplus.tv.SystemSlimmingActivity
 import com.acplus.tv.settings.AerialSettings
@@ -702,22 +701,6 @@ object VoiceTools {
 
     data class AppChoice(val label: String, val packageName: String)
 
-    /** Returns installed apps whose label or package matches any keyword. */
-    fun findInstalledAppsByCategory(keywords: List<String>, maxCount: Int = 6): List<AppChoice> {
-        val all = host?.listAppSummaries().orEmpty()
-        val seen = HashSet<String>()
-        val out = ArrayList<AppChoice>(maxCount)
-        for ((label, pkg) in all) {
-            val l = label.lowercase()
-            val p = pkg.lowercase()
-            if (keywords.any { k -> l.contains(k) || p.contains(k) } && seen.add(pkg)) {
-                out.add(AppChoice(label, pkg))
-                if (out.size >= maxCount) break
-            }
-        }
-        return out
-    }
-
     private fun resolveTargetPackage(app: Context, rawApp: String): String? {
         val hint = rawApp.trim()
         if (hint.isEmpty()) {
@@ -851,7 +834,7 @@ object VoiceTools {
 
     private fun handleSmartHome(action: String, target: String, temperature: Int): String {
         val ha = com.acplus.tv.smarthome.HomeAssistant
-        if (!ha.isConfigured) return "尚未配置 Home Assistant，请在手机后台的「智能家居」中填写地址与令牌。"
+        if (!ha.isConfigured) return "尚未配置 Home Assistant，请在手机后台的「AC 家」中填写地址与令牌。"
         if (ha.entities.isEmpty()) {
             ha.fetchStatesSync().getOrNull()?.let { fresh ->
                 runMain { ha.refreshAsync() }

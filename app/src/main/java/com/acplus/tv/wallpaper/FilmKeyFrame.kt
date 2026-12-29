@@ -205,6 +205,24 @@ internal object FilmKeyFrame {
         return known.filter { it in listed } + others
     }
 
+    internal class DecoderPause(private val now: () -> Long) {
+        private var misses = 0
+        private var until = 0L
+
+        @Synchronized fun missed() { if (++misses >= MISSES) { until = now() + PAUSE_MS; misses = 0 } }
+        @Synchronized fun found() { misses = 0; until = 0L }
+        val active: Boolean @Synchronized get() = now() < until
+
+        private companion object {
+            const val MISSES = 3
+            const val PAUSE_MS = 10 * 60_000L
+        }
+    }
+
+    private val pause = DecoderPause { SystemClock.elapsedRealtime() }
+
+    val paused: Boolean get() = pause.active
+
     private fun decodeSample(sample: Sample, w: Int, h: Int): Decoded {
         val started = SystemClock.elapsedRealtime()
         val mime = sample.format.sampleMimeType!!
@@ -214,7 +232,11 @@ internal object FilmKeyFrame {
             codec = runCatching { MediaCodec.createByCodecName(n) }.getOrNull()
             if (codec != null) { name = n; break }
         }
-        codec ?: error("no software decoder for $mime")
+        if (codec == null) {
+            pause.missed()
+            error("no software decoder for $mime${if (pause.active) "; not tried again for a while" else ""}")
+        }
+        pause.found()
         try {
             val format = MediaFormat.createVideoFormat(mime, sample.format.width, sample.format.height)
             sample.format.initializationData.forEachIndexed { i, csd -> format.setByteBuffer("csd-$i", java.nio.ByteBuffer.wrap(csd)) }

@@ -103,6 +103,7 @@ import com.acplus.tv.system.HomeReopen
 import com.acplus.tv.system.LatePress
 import com.acplus.tv.system.LaunchFallback
 import com.acplus.tv.system.MissingClipboard
+import com.acplus.tv.system.recentsPackage
 import com.acplus.tv.system.returnsFromRecents
 import com.acplus.tv.system.settingsLaunchIntent
 import com.acplus.tv.ratings.Ratings
@@ -511,7 +512,10 @@ class MainActivity : ComponentActivity() {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
                 screenOffAt = SystemClock.uptimeMillis()
                 BootOpen.noteScreenOff(context)
-                if (realStarted) vm.screenOff = true
+                if (realStarted) {
+                    vm.screenOff = true
+                    if (openedAppSinceHome) vm.homeResetPending = true
+                }
                 return
             }
             if (realStarted) vm.screenOff = false
@@ -945,7 +949,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (locked) return
-        DiagLog.i("onNewIntent ${intent.action}")
+        val from = if (Build.VERSION.SDK_INT >= 22) referrer?.host else null
+        DiagLog.i("onNewIntent ${intent.action} from $from${if (intent.hasCategory(Intent.CATEGORY_HOME)) " home" else ""}${if (intent.hasExtra(EXTRA_FROM_HOME_KEY)) " key" else ""}")
         if (intent.getBooleanExtra(EXTRA_WOKE, false)) {
             pausedWhileAwake = false
             openBootSource("brought back on wake")
@@ -1002,7 +1007,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun broughtBackByRecents(intent: Intent): Boolean = Build.VERSION.SDK_INT >= 22 &&
         intent.hasCategory(Intent.CATEGORY_HOME) && !intent.hasExtra(EXTRA_FROM_HOME_KEY) &&
-        returnsFromRecents(referrer?.host, SystemClock.uptimeMillis(), awayFrom = pausedAt, screenOffAt = screenOffAt)
+        returnsFromRecents(referrer?.host, SystemClock.uptimeMillis(), awayFrom = pausedAt, screenOffAt = screenOffAt, recents = recentsPackage())
 
     private var pausedAt = Long.MIN_VALUE / 2
     private var screenOffAt = Long.MIN_VALUE / 2
@@ -1161,6 +1166,10 @@ class MainActivity : ComponentActivity() {
         val options = ActivityOptions.makeCustomAnimation(
             this, R.anim.app_open_enter, R.anim.app_open_exit,
         ).toBundle()
+        if (openHomeBehind(app)) {
+            HomeGuardService.allowStockLauncher(this)
+            return
+        }
         LaunchFallback.arm(if (app.packageName == "com.xiaomi.mitv.settings") SystemProbe.settingsFallbacks(this) else emptyList())
         if (app.source != null && KonkaSources.needsSwitch(app.launchIntent())) {
             open(app.launchIntent())
@@ -1188,6 +1197,7 @@ class MainActivity : ComponentActivity() {
     }.getOrDefault(false)
 
     private fun startStockLauncher(app: AppEntry): Boolean {
+        if (openHomeBehind(app)) return true
         val intent = app.launchIntent()
         return try {
             startActivity(intent)
@@ -1201,6 +1211,16 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             startStockDirectly(app)
         }
+    }
+
+    /** PatchWall's home where its entry is another app's screen (StandIn.homeBehind, issue #2157). */
+    private fun openHomeBehind(app: AppEntry): Boolean {
+        if (app.source != null || app.shortcut != null) return false
+        val home = StandIn.homeBehind(this, app.component) ?: return false
+        DiagLog.i("${app.component.className} is not ${app.packageName}'s own page; opening ${home.className}")
+        return runCatching {
+            startActivity(Intent(Intent.ACTION_MAIN).setComponent(home).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
     }
 
     private fun startStockDirectly(app: AppEntry): Boolean {

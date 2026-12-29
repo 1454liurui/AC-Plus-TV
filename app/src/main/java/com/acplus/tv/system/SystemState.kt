@@ -378,7 +378,7 @@ object SystemProbe {
             // TCL 50P8 (sugarcane_mi, Android 8) answers only its own Wi-Fi action (issue #1405).
             Intent("android.intent.action.WIFISETTING").setPackage("com.tcl.settings"),
             Intent(Intent.ACTION_MAIN).setComponent(ComponentName("com.tcl.settings", "com.tcl.settings.MainActivity")),
-            WHALEY_SETTINGS,
+            WHALEY_NETWORK,
         )
     }
 
@@ -498,6 +498,11 @@ object SystemProbe {
 
     private val WHALEY_SETTINGS
         get() = Intent(Intent.ACTION_MAIN).setComponent(ComponentName("com.helios.setting", "com.helios.activity.StartActivity"))
+
+    private val WHALEY_NETWORK
+        get() = Intent("heliossetting.action.applaunch")
+            .setComponent(ComponentName("com.helios.setting", "com.helios.activity.StartActivity"))
+            .putExtra("Data", "page=network")
 
     private val SKYWORTH_PICTURE_PANEL = ComponentName(
         "com.skyworth.setting",

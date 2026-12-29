@@ -1498,8 +1498,7 @@ class HomeGuardService : AccessibilityService() {
         // MainActivity, which the package check still covers. Not timed by BootOpen: this TV sets
         // its clock from the network a while into the boot, which dates the saved open as another
         // boot and let the guard take over 34 s after the input had opened anyway.
-        val jmgoPlayer = last != null && last.first == JMGO_TV &&
-            last.second.endsWith(".AmlogicTvActivity")
+        val jmgoPlayer = last != null && isJmgoPlayer(last.first, last.second)
         if (jmgoPlayer) {
             DiagLog.i("guard: $reason with JMGO's TV player in front; leaving it")
             // The firmware can open the input without Aerial's activity ever running, and then the
@@ -2590,6 +2589,10 @@ class HomeGuardService : AccessibilityService() {
             .filter { it.activityInfo.packageName != packageName }
             .filter { it.priority >= 0 || it.activityInfo.name == LOW_PRIORITY_HOMES[it.activityInfo.packageName] }
             .filter { it.activityInfo.packageName !in INPUT_PLAYERS || it.activityInfo.packageName == resolved }
+            .filter { ri ->
+                ri.activityInfo.packageName != JMGO_TV || resolved == JMGO_TV ||
+                    standard.none { it.activityInfo.packageName == JMGO_LAUNCHER }
+            }
             .filter { it.activityInfo.packageName !in NOT_LAUNCHERS }
             // A setup a firmware update puts in front of Home until it has been gone through is
             // not a launcher: kept away, it can never finish. Sony's upgrade setup after S158 /
@@ -2871,6 +2874,10 @@ class HomeGuardService : AccessibilityService() {
             (pkg == XGIMI_FRAMEWORK && cls.endsWith(".resolver.ResolverActivity")) ||
                 (pkg == "android" && cls == "com.android.internal.app.ResolverActivity")
         private const val JMGO_TV = "com.jmgo.tv"
+        private const val JMGO_LAUNCHER = "com.jmgo.launcher"
+
+        internal fun isJmgoPlayer(pkg: String, cls: String): Boolean =
+            pkg == JMGO_TV && (cls.endsWith(".AmlogicTvActivity") || cls.endsWith(".TvActivity"))
         private const val FOREGROUND_POLL_MS = 1_000L
         private const val FOREGROUND_LOOKBACK_MS = 10_000L
         /** How far back to look for the front when no window has been seen; see frontByUsage. */
