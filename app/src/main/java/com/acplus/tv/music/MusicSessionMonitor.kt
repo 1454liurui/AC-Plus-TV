@@ -650,19 +650,11 @@ object MusicNowPlaying {
     private var ghcpStitchedLyrics: List<LyricLine> = emptyList()
     private var ghcpActiveIdx: Int = -1
     private var ghcpEpoch: Long = 0L
-    private var lastGhcpRawWindow: List<String> = emptyList()
-    private var staleCarryoverWindow: List<String>? = null
 
-    private fun resetGhcpLyricStitcher(preserveCarryover: Boolean = false) {
-        staleCarryoverWindow = if (preserveCarryover && lastGhcpRawWindow.isNotEmpty()) {
-            lastGhcpRawWindow
-        } else {
-            null
-        }
+    private fun resetGhcpLyricStitcher() {
         ghcpAccLines.clear()
         ghcpStitchedLyrics = emptyList()
         ghcpActiveIdx = -1
-        if (!preserveCarryover) lastGhcpRawWindow = emptyList()
     }
 
     private fun cancelGhcpLyricFallback() {
@@ -716,10 +708,9 @@ object MusicNowPlaying {
         val effectivePlaying = if (gs.isLoading) (prevState?.isPlaying ?: true) else gs.isPlaying
         val trackKey = "$pkg|$effectiveTitle|$effectiveArtist"
         val trackChanged = (trackKey != fetchedTrackKey)
-        val rawWindow = gs.lines.map { it.trim() }.filter { it.isNotEmpty() }
         if (trackChanged) {
             cancelGhcpLyricFallback()
-            resetGhcpLyricStitcher(preserveCarryover = true)
+            resetGhcpLyricStitcher()
             fetchedTrackKey = trackKey
             cachedArtwork = null
             cachedPalette = AlbumPalette()
@@ -730,17 +721,14 @@ object MusicNowPlaying {
             lastGhcpImageUri = null
         }
 
-        // Guard against GHCP players that forget to clear the previous track's `lines` array
-        // when switching to an unplayable/loading track: ignore any window identical to the
-        // previous track's last window until genuinely new lyrics arrive.
-        val isStaleCarryover = rawWindow.isNotEmpty() && rawWindow == staleCarryoverWindow
-        val hasAppLyrics = rawWindow.isNotEmpty() && !isStaleCarryover
-        if (hasAppLyrics) {
-            staleCarryoverWindow = null
-            lastGhcpRawWindow = rawWindow
-        }
+        // Pure event-based gating: only accept GHCP lyrics when the playback state event
+        // confirms a loaded, playable track (playing/paused with valid duration & activeLine).
+        // During loading/idle/failed-track events (duration == 0 or activeLine < 0), never
+        // attach lyrics from the transition frame.
+        val trackPlayable = (gs.isPlaying || gs.status == "paused") && gs.durationSec > 0
+        val hasAppLyrics = trackPlayable && gs.activeLine >= 0 && gs.lines.any { it.isNotBlank() }
         if (trackChanged) {
-            cachedLyricsLoading = !hasAppLyrics && gs.isPlaying
+            cachedLyricsLoading = !hasAppLyrics && trackPlayable && gs.isPlaying
             cachedLyricsFromSession = hasAppLyrics
         }
 
@@ -762,8 +750,8 @@ object MusicNowPlaying {
             stitchGhcpWindowLyrics(gs.lines, gs.activeLine)
             effectiveLyrics = ghcpStitchedLyrics
             effectiveForcedIdx = ghcpActiveIdx
-        } else if (!gs.isActiveTrack) {
-            // Track failed to play / went idle: clear previous track's lyrics while keeping stage mounted
+        } else if (!trackPlayable) {
+            // Track is loading / failed / idle (no valid loaded playback): clear lyrics while keeping stage mounted
             resetGhcpLyricStitcher()
             cachedLyrics = emptyList()
             cachedLyricsLoading = false
@@ -828,7 +816,7 @@ object MusicNowPlaying {
             }
         }
 
-        if (trackChanged && !hasAppLyrics && gs.isPlaying) {
+        if (trackChanged && !hasAppLyrics && trackPlayable && gs.isPlaying) {
             val ctx = appContext
             if (ctx != null) {
                 // Wait briefly in case the GHCP player sends its own lyrics right after track switch;

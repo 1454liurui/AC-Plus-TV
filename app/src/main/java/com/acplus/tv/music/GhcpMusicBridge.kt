@@ -235,6 +235,15 @@ object GhcpMusicBridge {
             MSG_MUSIC_STATE -> {
                 val raw = data.getString("state") ?: return
                 val parsed = parseState(pkg, raw) ?: return
+                val prev = currentState
+                if (prev == null || prev.status != parsed.status || prev.title != parsed.title ||
+                    prev.durationSec != parsed.durationSec || prev.activeLine != parsed.activeLine
+                ) {
+                    Log.i(
+                        TAG,
+                        "GHCP state status=${parsed.status} title='${parsed.title}' pos=${parsed.positionSec}/${parsed.durationSec} active=${parsed.activeLine} lines=${parsed.lines.count { it.isNotBlank() }}",
+                    )
+                }
                 confirmedMusicTemplate = true
                 currentState = parsed
                 onStateCallback?.invoke(parsed)
