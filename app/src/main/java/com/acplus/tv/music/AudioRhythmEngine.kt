@@ -26,90 +26,124 @@ class AudioRhythmEngine(
 ) {
     companion object {
         private const val TAG = "ACPlusAudioRhythm"
+        private const val SHARED_BANDS = 16
+
+        // Process-wide ref-counted Visualizer(0) singleton so AnimatedVisibility transitions
+        // and MusicScreensaver never open two competing Visualizer(0) instances and trigger
+        // "setCaptureSize() called in wrong state: 2".
+        private val lock = Any()
+        private var refCount = 0
+        private var sharedVisualizer: Visualizer? = null
+        private val sharedRawBands = FloatArray(SHARED_BANDS)
+
+        @Volatile
+        private var lastNonZeroFftMs = 0L
+        @Volatile
+        private var hasRealFftSignal = false
+
+        // Logarithmic FFT bin boundaries for 16 musical bands (from sub-bass to crisp treble)
+        private val binEdges = intArrayOf(
+            1, 2, 3, 4, 5, 7, 9, 12, 16, 22, 30, 42, 58, 80, 112, 156, 220
+        )
+
+        private fun acquireShared(context: Context) {
+            synchronized(lock) {
+                refCount++
+                if (sharedVisualizer != null) return
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    return
+                }
+                var v: Visualizer? = null
+                runCatching {
+                    v = Visualizer(0).apply {
+                        // Ensure disabled state before configuring captureSize (prevents wrong state: 2)
+                        runCatching { enabled = false }
+                        val range = Visualizer.getCaptureSizeRange()
+                        captureSize = minOf(512, range[1]).coerceAtLeast(range[0])
+                        setDataCaptureListener(
+                            object : Visualizer.OnDataCaptureListener {
+                                override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
+                                override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
+                                    if (fft != null && fft.size >= 32) {
+                                        processFft(fft)
+                                    }
+                                }
+                            },
+                            Visualizer.getMaxCaptureRate() / 2,
+                            false,
+                            true,
+                        )
+                        enabled = true
+                    }
+                    sharedVisualizer = v
+                    Log.d(TAG, "Real-time Visualizer(0) started (captureSize=${v?.captureSize}, refs=$refCount)")
+                }.onFailure { e ->
+                    Log.d(TAG, "Visualizer(0) unavailable (${e.message}); using organic rhythm synthesis")
+                    runCatching { v?.enabled = false }
+                    runCatching { v?.release() }
+                    sharedVisualizer = null
+                    hasRealFftSignal = false
+                }
+            }
+        }
+
+        private fun releaseShared() {
+            synchronized(lock) {
+                if (refCount > 0) refCount--
+                if (refCount > 0) return
+                val v = sharedVisualizer ?: return
+                sharedVisualizer = null
+                hasRealFftSignal = false
+                runCatching { v.enabled = false }
+                runCatching { v.release() }
+            }
+        }
+
+        private fun processFft(fft: ByteArray) {
+            val maxBin = fft.size / 2
+            var maxEnergy = 0f
+            for (b in 0 until SHARED_BANDS) {
+                val lo = binEdges[b].coerceIn(1, maxBin - 1)
+                val hi = binEdges[b + 1].coerceIn(lo + 1, maxBin)
+                var sum = 0f
+                var count = 0
+                for (k in lo until hi) {
+                    val re = fft[2 * k].toFloat()
+                    val im = fft[2 * k + 1].toFloat()
+                    val mag = hypot(re, im)
+                    sum += mag
+                    count++
+                }
+                val avg = if (count > 0) sum / count else 0f
+                // Logarithmic perceptual scaling (Apple-style balanced visual energy, not spiky)
+                val normalized = (ln(1f + avg * 0.45f) / 3.4f).coerceIn(0f, 1f)
+                // Slight treble lift so high hats / vocals dance alongside bass
+                val tilt = 0.85f + (b.toFloat() / SHARED_BANDS) * 0.35f
+                val v = (normalized * tilt).coerceIn(0f, 1f)
+                sharedRawBands[b] = v
+                if (v > maxEnergy) maxEnergy = v
+            }
+            if (maxEnergy > 0.03f) {
+                lastNonZeroFftMs = SystemClock.elapsedRealtime()
+                hasRealFftSignal = true
+            }
+        }
     }
 
-    private var visualizer: Visualizer? = null
-    private val rawBands = FloatArray(bandCount)
+    private var acquired = false
     private val smoothedBands = FloatArray(bandCount)
-
-    @Volatile
-    private var lastNonZeroFftMs = 0L
-    @Volatile
-    private var hasRealFftSignal = false
-
-    // Logarithmic FFT bin boundaries for 16 musical bands (from sub-bass to crisp treble)
-    private val binEdges = intArrayOf(
-        1, 2, 3, 4, 5, 7, 9, 12, 16, 22, 30, 42, 58, 80, 112, 156, 220
-    )
+    private val rawBands: FloatArray get() = sharedRawBands
 
     fun start(context: Context) {
-        if (visualizer != null) return
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            return
-        }
-        runCatching {
-            val v = Visualizer(0).apply {
-                val range = Visualizer.getCaptureSizeRange()
-                captureSize = minOf(512, range[1]).coerceAtLeast(range[0])
-                setDataCaptureListener(
-                    object : Visualizer.OnDataCaptureListener {
-                        override fun onWaveFormDataCapture(v: Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
-                        override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, samplingRate: Int) {
-                            if (fft != null && fft.size >= 32) {
-                                processFft(fft)
-                            }
-                        }
-                    },
-                    Visualizer.getMaxCaptureRate() / 2,
-                    false,
-                    true,
-                )
-                enabled = true
-            }
-            visualizer = v
-            Log.d(TAG, "Real-time Visualizer(0) started (captureSize=${v.captureSize})")
-        }.onFailure {
-            Log.d(TAG, "Visualizer(0) unavailable (${it.message}); using organic rhythm synthesis")
-            stop()
-        }
+        if (acquired) return
+        acquired = true
+        acquireShared(context.applicationContext)
     }
 
     fun stop() {
-        val v = visualizer ?: return
-        visualizer = null
-        hasRealFftSignal = false
-        runCatching { v.enabled = false }
-        runCatching { v.release() }
-    }
-
-    private fun processFft(fft: ByteArray) {
-        val maxBin = fft.size / 2
-        var maxEnergy = 0f
-        for (b in 0 until bandCount) {
-            val lo = binEdges[b].coerceIn(1, maxBin - 1)
-            val hi = binEdges[b + 1].coerceIn(lo + 1, maxBin)
-            var sum = 0f
-            var count = 0
-            for (k in lo until hi) {
-                val re = fft[2 * k].toFloat()
-                val im = fft[2 * k + 1].toFloat()
-                val mag = hypot(re, im)
-                sum += mag
-                count++
-            }
-            val avg = if (count > 0) sum / count else 0f
-            // Logarithmic perceptual scaling (Apple-style balanced visual energy, not spiky)
-            val normalized = (ln(1f + avg * 0.45f) / 3.4f).coerceIn(0f, 1f)
-            // Slight treble lift so high hats / vocals dance alongside bass
-            val tilt = 0.85f + (b.toFloat() / bandCount) * 0.35f
-            val v = (normalized * tilt).coerceIn(0f, 1f)
-            rawBands[b] = v
-            if (v > maxEnergy) maxEnergy = v
-        }
-        if (maxEnergy > 0.03f) {
-            lastNonZeroFftMs = SystemClock.elapsedRealtime()
-            hasRealFftSignal = true
-        }
+        if (!acquired) return
+        acquired = false
+        releaseShared()
     }
 
     /**
