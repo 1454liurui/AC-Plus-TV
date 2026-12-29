@@ -13,7 +13,6 @@ import android.os.Message
 import android.os.Messenger
 import android.util.Log
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -59,7 +58,8 @@ object GhcpMusicBridge {
     )
 
     private val tokenGen = AtomicInteger(1)
-    private val endpointCache = ConcurrentHashMap<String, Endpoint?>()
+    // HashMap (NOT ConcurrentHashMap — ConcurrentHashMap throws NullPointerException on null values!)
+    private val endpointCache = HashMap<String, Endpoint?>()
 
     private var appContext: Context? = null
     private var boundPkg: String? = null
@@ -266,7 +266,9 @@ object GhcpMusicBridge {
     }.getOrNull()
 
     private fun resolveEndpoint(ctx: Context, pkg: String): Endpoint? {
-        if (endpointCache.containsKey(pkg)) return endpointCache[pkg]
+        synchronized(endpointCache) {
+            if (endpointCache.containsKey(pkg)) return endpointCache[pkg]
+        }
         val pm = ctx.packageManager
         val found = runCatching {
             // Find the package's launcher activity with GHCP protocolMajor == 1 & contentService metadata
@@ -299,7 +301,9 @@ object GhcpMusicBridge {
             }
             ep
         }.getOrNull()
-        endpointCache[pkg] = found
+        synchronized(endpointCache) {
+            endpointCache[pkg] = found
+        }
         return found
     }
 }
