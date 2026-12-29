@@ -605,7 +605,10 @@ object MusicNowPlaying {
             if (pkg !in byPkg) byPkg[pkg] = c
         }
         controllersByPkg = byPkg
-        val ghcp = GhcpMusicBridge.currentState?.takeIf { it.isActiveTrack }
+        val rawGhcp = GhcpMusicBridge.currentState
+        val ghcp = rawGhcp?.takeIf {
+            it.isActiveTrack || (activeController == null && activePackage == it.packageName)
+        }
         activePackages = buildSet {
             addAll(byPkg.keys)
             if (ghcp != null) add(ghcp.packageName)
@@ -664,7 +667,11 @@ object MusicNowPlaying {
         if (gs != null && gs.isLoading && gs.title.isBlank() && activePackage == gs.packageName && activeController == null) {
             return
         }
-        val activeGhcp = gs?.takeIf { it.isActiveTrack }
+        // If a track fails to play (e.g. VIP/network error) while the user is already on the Music Stage,
+        // the GHCP player may briefly emit status="idle"/"error" with or without title. Keep the stage
+        // mounted (just like MediaSession STATE_STOPPED) so the screen never flashes and focus stays on Next/Prev!
+        val stageAlreadyMountedForPkg = gs != null && activePackage == gs.packageName && activeController == null
+        val activeGhcp = gs?.takeIf { it.isActiveTrack || (stageAlreadyMountedForPkg && it.packageName !in controllersByPkg) }
         activePackages = buildSet {
             addAll(controllersByPkg.keys)
             if (activeGhcp != null) add(activeGhcp.packageName)
@@ -692,12 +699,14 @@ object MusicNowPlaying {
         if (activeController != null) detachController()
         val pkg = gs.packageName
         val prevState = nowPlaying?.takeIf { it.packageName == pkg }
+        val effectiveTitle = gs.title.ifBlank { prevState?.title.orEmpty() }
+        val effectiveArtist = gs.artist.ifBlank { prevState?.artist.orEmpty() }
         val rawDurMs = gs.durationSec * 1000L
-        // Preserve duration during brief "loading" transitions so the focusable seek bar never unmounts and drops focus
-        val durMs = if (rawDurMs > 0L) rawDurMs else if (gs.isLoading) (prevState?.durationMs ?: 0L) else 0L
+        // Preserve duration during brief "loading"/error transitions so the focusable seek bar never unmounts and drops focus
+        val durMs = if (rawDurMs > 0L) rawDurMs else if (gs.isLoading || !gs.isActiveTrack) (prevState?.durationMs ?: 0L) else 0L
         val posMs = gs.positionSec * 1000L
         val effectivePlaying = if (gs.isLoading) (prevState?.isPlaying ?: true) else gs.isPlaying
-        val trackKey = "$pkg|${gs.title}|${gs.artist}"
+        val trackKey = "$pkg|$effectiveTitle|$effectiveArtist"
         val trackChanged = (trackKey != fetchedTrackKey)
         val hasAppLyrics = gs.lines.any { it.isNotBlank() }
 
@@ -732,6 +741,9 @@ object MusicNowPlaying {
             stitchGhcpWindowLyrics(gs.lines, gs.activeLine)
             effectiveLyrics = ghcpStitchedLyrics
             effectiveForcedIdx = ghcpActiveIdx
+        } else if (cachedLyricsFromSession && ghcpStitchedLyrics.isNotEmpty()) {
+            effectiveLyrics = ghcpStitchedLyrics
+            effectiveForcedIdx = ghcpActiveIdx
         } else if (!cachedLyricsFromSession) {
             effectiveLyrics = cachedLyrics
             effectiveForcedIdx = -1
@@ -743,8 +755,8 @@ object MusicNowPlaying {
         hasDuration = durMs > 0L
         nowPlaying = NowPlayingState(
             packageName = pkg,
-            title = gs.title,
-            artist = gs.artist,
+            title = effectiveTitle,
+            artist = effectiveArtist,
             album = "",
             durationMs = durMs,
             isPlaying = effectivePlaying,
