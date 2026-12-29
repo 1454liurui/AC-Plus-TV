@@ -2744,6 +2744,11 @@ function tileSheet(e, inFolder, hidden) {
     a.backgroundUrl = state.storeBackgroundUrl || '';
     a.wideBackgroundUrl = state.storeWideBackgroundUrl || '';
   }
+  const bt = (state.builtinTiles || {})[a.key];
+  if (bt) {
+    a.backgroundUrl = bt.backgroundUrl || '';
+    a.wideBackgroundUrl = bt.wideBackgroundUrl || '';
+  }
   const L = state.layout || {};
   const folders = (L.home || []).filter(x => x.kind === 'folder' && (!inFolder || x.id !== inFolder.id));
   openSheet(body => {

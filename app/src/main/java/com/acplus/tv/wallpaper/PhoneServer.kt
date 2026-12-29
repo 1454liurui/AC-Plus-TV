@@ -436,6 +436,13 @@ class PhoneServer private constructor(private val context: Context, private val 
             })
             .put("storeBackgroundUrl", AppBackgrounds.url(STORE_TILE_KEY))
             .put("storeWideBackgroundUrl", AppBackgrounds.wideUrl(STORE_TILE_KEY))
+            .put("builtinTiles", JSONObject().apply {
+                for (k in listOf(WEATHER_TILE_KEY, STORE_TILE_KEY, VOICE_TILE_KEY, SMART_HOME_TILE_KEY)) {
+                    put(k, JSONObject()
+                        .put("backgroundUrl", AppBackgrounds.url(k))
+                        .put("wideBackgroundUrl", AppBackgrounds.wideUrl(k)))
+                }
+            })
             .put("tmdb", JSONObject().apply {
                 val tmdbKey = Config.prefs(context).getString(TmdbTrending.KEY_TMDB_KEY, "").orEmpty()
                 put("keyMasked", if (tmdbKey.isEmpty()) "" else if (tmdbKey.length <= 4) "••••" else "••••" + tmdbKey.takeLast(4))
