@@ -719,14 +719,17 @@ object MusicNowPlaying {
         // During loading/idle/failed-track events (duration == 0 or activeLine < 0), never
         // attach lyrics from the transition frame.
         val trackPlayable = (gs.isPlaying || gs.status == "paused") && gs.durationSec > 0
-        val hasAppLyrics = trackPlayable && gs.activeLine >= 0 && gs.lines.any { it.isNotBlank() }
-        if (hasAppLyrics) {
+        val nonBlankLines = gs.lines.map { it.trim() }.filter { it.isNotEmpty() }
+        val isPlaceholderOnly = nonBlankLines.isNotEmpty() && nonBlankLines.all { LyricsRepository.isNoLyricsPlaceholder(it) }
+        val isInstrumentalHint = isPlaceholderOnly && nonBlankLines.any { LyricsRepository.isInstrumentalPlaceholder(it) }
+        val hasAppLyrics = trackPlayable && gs.activeLine >= 0 && nonBlankLines.isNotEmpty() && !isPlaceholderOnly
+        if (hasAppLyrics || isPlaceholderOnly) {
             ghcpLyricCapablePkgs.add(pkg)
         }
         val ghcpProvidesLyrics = pkg in ghcpLyricCapablePkgs
         if (trackChanged) {
-            cachedLyricsLoading = !hasAppLyrics && !ghcpProvidesLyrics && trackPlayable && gs.isPlaying
-            cachedLyricsFromSession = hasAppLyrics || ghcpProvidesLyrics
+            cachedLyricsLoading = !hasAppLyrics && !isPlaceholderOnly && !ghcpProvidesLyrics && trackPlayable && gs.isPlaying
+            cachedLyricsFromSession = hasAppLyrics || isPlaceholderOnly || ghcpProvidesLyrics
         }
 
         // Strict priority rule: app-provided lyrics ALWAYS win.
@@ -737,6 +740,12 @@ object MusicNowPlaying {
             cachedLyricsFromSession = true
             cachedLyrics = emptyList()
             cachedInstrumental = false
+            cachedLyricsLoading = false
+        } else if (isPlaceholderOnly) {
+            resetGhcpLyricStitcher()
+            cachedLyricsFromSession = true
+            cachedLyrics = emptyList()
+            cachedInstrumental = isInstrumentalHint
             cachedLyricsLoading = false
         }
 

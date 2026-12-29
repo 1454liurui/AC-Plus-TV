@@ -540,9 +540,32 @@ object LyricsRepository {
         return dedup
     }
 
+    fun isInstrumentalPlaceholder(text: String): Boolean {
+        val compact = text.trim().replace(Regex("[\\s,，。.!！·・]+"), "")
+        if (compact.isEmpty()) return false
+        return compact == "纯音乐" ||
+            compact == "纯音乐请欣赏" ||
+            compact == "纯音乐敬请欣赏" ||
+            compact == "此歌曲为没有填词的纯音乐请欣赏" ||
+            compact == "此歌曲为没有填词的纯音乐" ||
+            compact == "该歌曲为没有填词的纯音乐请欣赏" ||
+            compact == "该歌曲为纯音乐请欣赏" ||
+            compact.equals("instrumental", ignoreCase = true)
+    }
+
+    fun isNoLyricsPlaceholder(text: String): Boolean {
+        if (isInstrumentalPlaceholder(text)) return true
+        val compact = text.trim().replace(Regex("[\\s,，。.!！·・]+"), "")
+        return compact == "暂无歌词" ||
+            compact == "无歌词" ||
+            compact == "没有歌词" ||
+            compact == "当前暂无歌词" ||
+            compact.equals("nolyrics", ignoreCase = true)
+    }
+
     private fun isMetadataCreditLine(text: String): Boolean {
         val t = text.trim()
-        if (t == "纯音乐，请欣赏") return true
+        if (isNoLyricsPlaceholder(t)) return true
         if (t.startsWith("作词") || t.startsWith("作曲") || t.startsWith("编曲") ||
             t.startsWith("制作人") || t.startsWith("录音") || t.startsWith("混音") ||
             t.startsWith("母带") || t.startsWith("监制") || t.startsWith("出品")
