@@ -271,6 +271,7 @@ object MusicNowPlaying {
 
     fun togglePlayPause() {
         mainHandler.removeCallbacks(resumeAfterSkipRunnable)
+        clearPendingSeek()
         val ctrl = activeController
         if (ctrl == null) {
             val ghcp = GhcpMusicBridge.currentState
@@ -751,9 +752,11 @@ object MusicNowPlaying {
         // Preserve duration during brief "loading"/error transitions so the focusable seek bar never unmounts and drops focus
         val durMs = if (rawDurMs > 0L) rawDurMs else if (gs.isLoading || !gs.isActiveTrack) (prevState?.durationMs ?: 0L) else 0L
         val posMs = gs.positionSec * 1000L
-        val effectivePlaying = if (gs.isLoading) (prevState?.isPlaying ?: true) else gs.isPlaying
         val trackKey = "$pkg|$effectiveTitle|$effectiveArtist"
         val trackChanged = (trackKey != fetchedTrackKey)
+        val isSeekInFlight = !trackChanged && pendingSeekTargetMs >= 0L &&
+            pendingSeekTrackKey == trackKey && SystemClock.elapsedRealtime() < pendingSeekUntilMs
+        val effectivePlaying = if (gs.isLoading || isSeekInFlight) (prevState?.isPlaying ?: true) else gs.isPlaying
         if (trackChanged) {
             clearPendingSeek()
             resetGhcpLyricStitcher()
@@ -806,6 +809,10 @@ object MusicNowPlaying {
         val effectiveForcedIdx: Int
         if (hasAppLyrics) {
             stitchGhcpWindowLyrics(gs.lines, gs.activeLine)
+            effectiveLyrics = ghcpStitchedLyrics
+            effectiveForcedIdx = ghcpActiveIdx
+        } else if (gs.isLoading && !trackChanged && ghcpStitchedLyrics.isNotEmpty()) {
+            // Same track buffering a seek: keep existing lyrics mounted so the stage never morphs/twitches
             effectiveLyrics = ghcpStitchedLyrics
             effectiveForcedIdx = ghcpActiveIdx
         } else if (!trackPlayable) {
