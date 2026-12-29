@@ -662,7 +662,15 @@ object MusicNowPlaying {
             lastGhcpImageUri = null
         }
 
-        val liveLine = gs.currentLyric
+        // Prefer full synced LRC when available; otherwise synthesize a 5-line rolling window
+        // from GHCP's native prev2/prev1/current/next1/next2 lines so the Music Stage ALWAYS
+        // renders multi-line Apple Music rolling lyrics instead of a single line!
+        val ghcpWindowLyrics = if (cachedLyrics.isEmpty() && gs.lines.any { it.isNotBlank() }) {
+            buildGhcpWindowLyrics(gs.lines, gs.activeLine, posMs)
+        } else {
+            emptyList()
+        }
+        val effectiveLyrics = if (cachedLyrics.isNotEmpty()) cachedLyrics else ghcpWindowLyrics
         activePackage = pkg
         hasDuration = durMs > 0L
         nowPlaying = NowPlayingState(
@@ -677,10 +685,10 @@ object MusicNowPlaying {
             playbackSpeed = if (gs.isPlaying) 1f else 0f,
             artwork = cachedArtwork,
             palette = cachedPalette,
-            lyrics = cachedLyrics,
+            lyrics = effectiveLyrics,
             isInstrumental = cachedInstrumental,
-            liveLyricLine = liveLine,
-            lyricsLoading = cachedLyricsLoading && liveLine == null,
+            liveLyricLine = null,
+            lyricsLoading = cachedLyricsLoading && effectiveLyrics.isEmpty(),
             trackKey = trackKey,
         )
 
@@ -733,6 +741,7 @@ object MusicNowPlaying {
                                 nowPlaying = nowPlaying?.copy(
                                     lyrics = res.lines,
                                     isInstrumental = res.isInstrumental,
+                                    liveLyricLine = null,
                                     lyricsLoading = false,
                                 )
                             } else {
@@ -743,6 +752,28 @@ object MusicNowPlaying {
                 }
             }
         }
+    }
+
+    /**
+     * Converts GHCP 1's 5-line rolling lyric window (prev2, prev1, current, next1, next2) into
+     * timestamped [LyricLine]s anchored at [posMs] so [SyncedLyricsStage] highlights [activeLine]
+     * and smoothly displays surrounding context lines when full LRC is unavailable.
+     */
+    private fun buildGhcpWindowLyrics(lines: List<String>, activeLine: Int, posMs: Long): List<LyricLine> {
+        val anchor = posMs.coerceAtLeast(1000L)
+        val activeIdx = activeLine.coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+        val out = ArrayList<LyricLine>(lines.size)
+        for (i in lines.indices) {
+            val text = lines[i].trim()
+            if (text.isEmpty()) continue
+            val ts = when {
+                i < activeIdx -> (anchor - (activeIdx - i) * 4000L).coerceAtLeast(0L)
+                i == activeIdx -> (anchor - 100L).coerceAtLeast(0L)
+                else -> anchor + (i - activeIdx) * 60_000L
+            }
+            out.add(LyricLine(timeMs = ts, text = text))
+        }
+        return out
     }
 
     private fun bindController(chosen: MediaController?) {
