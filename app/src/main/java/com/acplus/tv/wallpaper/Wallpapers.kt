@@ -191,10 +191,11 @@ object Wallpapers {
         // (user, 2026-12-06): takeDaily only adds a film when today hasn't rotated yet.
         if (id == LIVE) runCatching { AerialSet.takeDaily(app) }
         // One-way wallpaper -> screensaver pairing; changing screensaver directly never touches wallpaper.
-        when (id) {
-            LIVE -> chooseScreensaver(ScreensaverMode.Aerial)
-            TRENDING -> chooseScreensaver(ScreensaverMode.Trending)
-            AUTO -> chooseScreensaver(ScreensaverMode.PosterWall)
+        when {
+            id == LIVE -> chooseScreensaver(ScreensaverMode.Aerial)
+            id == TRENDING -> chooseScreensaver(ScreensaverMode.Trending)
+            id == AUTO -> chooseScreensaver(ScreensaverMode.PosterWall)
+            isVideo(id) -> chooseScreensaver(ScreensaverMode.Videos)
         }
     }
 
