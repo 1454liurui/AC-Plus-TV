@@ -338,21 +338,22 @@ internal fun MusicNowPlayingShelf(
             val infoY1 = vinylY1 + vinylSize1 + 10.dp
             val lyricsX = leftColX1 + infoW1 + gap1
 
-            // Interpolated live geometry
-            val vinylSize = lerp(vinylSize0, vinylSize1, morph)
-            val vinylX = lerp(vinylX0, vinylX1, morph)
-            val vinylY = lerp(vinylY0, vinylY1, morph)
-            val infoW = lerp(infoW0, infoW1, morph)
-            val infoX = lerp(infoX0, infoX1, morph)
-            val infoY = lerp(infoY0, infoY1, morph)
             val tonearmAlpha = (1f - morph * 1.45f).coerceIn(0f, 1f)
             val lyricsAlpha = ((morph - 0.16f) / 0.84f).coerceIn(0f, 1f)
+            val vinylMorphScale = 1f + ((vinylSize1 / vinylSize0) - 1f) * morph
+            val infoMorphScale = 1f + ((infoW1 / infoW0) - 1f) * morph
 
-            // 1) Persistent Spinning Vinyl Disc (morphs smoothly in size, position, and tonearm visibility)
+            // 1) Persistent Spinning Vinyl Disc — fixed layout size, 100% GPU graphicsLayer morph
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(vinylX.roundToPx(), vinylY.roundToPx()) }
-                    .size(vinylSize),
+                    .size(vinylSize0)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        translationX = lerp(vinylX0, vinylX1, morph).toPx()
+                        translationY = lerp(vinylY0, vinylY1, morph).toPx()
+                        scaleX = vinylMorphScale
+                        scaleY = vinylMorphScale
+                    },
             ) {
                 SpinningVinylDisc(
                     artwork = state.artwork,
@@ -365,58 +366,60 @@ internal fun MusicNowPlayingShelf(
                     primaryColor = primaryColor,
                     secondaryColor = secondaryColor,
                     accentColor = accentColor,
-                    size = vinylSize,
+                    size = vinylSize0,
                     tonearmAlpha = tonearmAlpha,
                     tonearmAngle = tonearmAngle,
                 )
             }
 
             // 2) Persistent Track Info + Scrubbable Progress + 16-bar Spectrum + 3 Glass Controls
-            // Never unmounted during layout switch -> focus stays rock-solid!
-            val titleSize = (26f + (19f - 26f) * morph).sp
-            val subtitleSize = (15.5f + (13f - 15.5f) * morph).sp
-            val centeredText = morph > 0.5f
+            // Fixed width & font sizes -> zero text re-shaping or layout churn during morph;
+            // all translation & scaling runs on the GPU via graphicsLayer.
+            val centeredText = settledHasLyrics
 
             Column(
                 modifier = Modifier
-                    .offset { IntOffset(infoX.roundToPx(), infoY.roundToPx()) }
-                    .width(infoW),
+                    .width(infoW0)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        translationX = lerp(infoX0, infoX1, morph).toPx()
+                        translationY = lerp(infoY0, infoY1 - 18.dp, morph).toPx()
+                        scaleX = infoMorphScale
+                        scaleY = infoMorphScale
+                    },
                 horizontalAlignment = if (centeredText) Alignment.CenterHorizontally else Alignment.Start,
             ) {
-                // Status eyebrow gently fades out when entering Lyrics Mode
-                if (morph < 0.85f) {
-                    val eyebrowAlpha = (1f - morph * 1.35f).coerceIn(0f, 1f)
-                    val eyebrowH = lerp(24.dp, 0.dp, (morph * 1.3f).coerceIn(0f, 1f))
-                    Box(
-                        modifier = Modifier
-                            .height(eyebrowH)
-                            .graphicsLayer { alpha = eyebrowAlpha },
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        BasicText(
-                            text = when {
-                                state.title.isBlank() -> if (state.isPlaying) "正在准备播放" else "未在播放"
-                                state.lyricsLoading -> "正在匹配歌词…"
-                                state.isInstrumental -> "纯音乐 · 沉浸聆听"
-                                state.isPlaying -> "正在播放"
-                                else -> "已暂停"
-                            },
-                            style = TextStyle(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.60f),
-                                letterSpacing = 1.0.sp,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
+                // Status eyebrow gently fades out on GPU without mutating layout height
+                val eyebrowAlpha = (1f - morph * 1.35f).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .height(22.dp)
+                        .graphicsLayer { alpha = eyebrowAlpha },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    BasicText(
+                        text = when {
+                            state.title.isBlank() -> if (state.isPlaying) "正在准备播放" else "未在播放"
+                            state.lyricsLoading -> "正在匹配歌词…"
+                            state.isInstrumental -> "纯音乐 · 沉浸聆听"
+                            state.isPlaying -> "正在播放"
+                            else -> "已暂停"
+                        },
+                        style = TextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.60f),
+                            letterSpacing = 1.0.sp,
+                        ),
+                        maxLines = 1,
+                    )
                 }
 
                 BasicText(
                     text = state.title.ifBlank { if (state.isPlaying) "正在加载曲目…" else "等待播放" },
                     style = TextStyle(
-                        fontSize = titleSize,
-                        fontWeight = if (centeredText) FontWeight.SemiBold else FontWeight.Bold,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold,
                         color = Color.White.copy(alpha = if (state.title.isBlank()) 0.72f else 0.96f),
                         letterSpacing = (-0.25).sp,
                         textAlign = if (centeredText) TextAlign.Center else TextAlign.Start,
@@ -428,13 +431,13 @@ internal fun MusicNowPlayingShelf(
                         .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2200),
                 )
 
-                val subtitle = buildSubtitle(state)
+                val subtitle = remember(state.artist, state.album) { buildSubtitle(state) }
                 if (subtitle.isNotBlank()) {
-                    Spacer(Modifier.height(lerp(5.dp, 2.dp, morph)))
+                    Spacer(Modifier.height(4.dp))
                     BasicText(
                         text = subtitle,
                         style = TextStyle(
-                            fontSize = subtitleSize,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Normal,
                             color = Color.White.copy(alpha = 0.66f),
                             textAlign = if (centeredText) TextAlign.Center else TextAlign.Start,
@@ -445,7 +448,7 @@ internal fun MusicNowPlayingShelf(
                     )
                 }
 
-                Spacer(Modifier.height(lerp(16.dp, 8.dp, morph)))
+                Spacer(Modifier.height(14.dp))
 
                 InteractiveProgressSection(
                     durationMs = state.durationMs,
@@ -459,11 +462,12 @@ internal fun MusicNowPlayingShelf(
                     onUp = onExitUp,
                     onDown = onSeekDown,
                     onSeek = { delta, newPos ->
+                        livePositionMs = newPos
                         MusicNowPlaying.seekBy(delta, newPos)
                     },
                 )
 
-                Spacer(Modifier.height(lerp(14.dp, 8.dp, morph)))
+                Spacer(Modifier.height(12.dp))
 
                 TransportControlRow(
                     isPlaying = state.isPlaying,
@@ -478,17 +482,17 @@ internal fun MusicNowPlayingShelf(
                 )
             }
 
-            // 3) Right Lyrics Panel (prefers player's own live lyric first, then strict-matched synced lyrics)
-            if (lyricsAlpha > 0.01f && hasLyrics) {
+            // 3) Right Lyrics Panel — pre-mounted as soon as hasLyrics is true so LazyColumn
+            // never stalls mid-spring; animated purely on GPU via graphicsLayer.
+            if (hasLyrics) {
                 Box(
                     modifier = Modifier
-                        .offset {
-                            val slidePx = ((1f - morph) * 42.dp.toPx()).roundToInt()
-                            IntOffset(lyricsX.roundToPx() + slidePx, 0)
-                        }
                         .width(lyricsW)
                         .fillMaxHeight()
-                        .graphicsLayer { alpha = lyricsAlpha },
+                        .graphicsLayer {
+                            translationX = lyricsX.toPx() + (1f - morph) * 42.dp.toPx()
+                            alpha = lyricsAlpha
+                        },
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (!state.liveLyricLine.isNullOrBlank()) {
@@ -855,9 +859,12 @@ internal fun SpinningVinylDisc(
                     animationSpec = tween(550),
                     label = "vinyl-art-crossfade",
                 ) { bmp ->
-                    if (bmp != null && !bmp.isRecycled) {
+                    val imgBitmap = remember(bmp) {
+                        if (bmp != null && !bmp.isRecycled) bmp.asImageBitmap() else null
+                    }
+                    if (imgBitmap != null) {
                         Image(
-                            bitmap = bmp.asImageBitmap(),
+                            bitmap = imgBitmap,
                             contentDescription = title,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),

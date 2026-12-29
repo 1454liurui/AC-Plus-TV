@@ -363,41 +363,92 @@ object MusicNowPlaying {
         }
     }
 
+    private var pendingSeekTargetMs: Long = -1L
+    private var pendingSeekTrackKey: String? = null
+    private var pendingSeekUntilMs: Long = 0L
+    private var pendingSeekDispatch: Runnable? = null
+
+    private fun clearPendingSeek() {
+        pendingSeekDispatch?.let { mainHandler.removeCallbacks(it) }
+        pendingSeekDispatch = null
+        pendingSeekTargetMs = -1L
+        pendingSeekTrackKey = null
+        pendingSeekUntilMs = 0L
+    }
+
+    /**
+     * Prevents stale pre-seek position ticks from snapping the progress bar backward while an
+     * async seek IPC is in flight. Clears immediately as soon as the player confirms a position
+     * within ±2.5s of [pendingSeekTargetMs], or when the track changes.
+     */
+    private fun resolveSeekGuardedPosition(
+        trackKey: String,
+        reportedPosMs: Long,
+        reportedUpdateMs: Long,
+    ): Pair<Long, Long> {
+        val target = pendingSeekTargetMs
+        if (target < 0L || pendingSeekTrackKey != trackKey) return reportedPosMs to reportedUpdateMs
+        if (kotlin.math.abs(reportedPosMs - target) <= 2_500L) {
+            clearPendingSeek()
+            return reportedPosMs to reportedUpdateMs
+        }
+        val now = SystemClock.elapsedRealtime()
+        if (now < pendingSeekUntilMs) {
+            val cur = nowPlaying
+            if (cur != null && cur.trackKey == trackKey) {
+                return cur.positionMs to cur.positionUpdateRealtimeMs
+            }
+            return target to now
+        }
+        clearPendingSeek()
+        return reportedPosMs to reportedUpdateMs
+    }
+
     fun seekBy(deltaMs: Long, targetMs: Long) {
-        val ctrl = activeController
-        if (ctrl == null) {
-            val ghcp = GhcpMusicBridge.currentState
-            if (ghcp != null && ghcp.packageName == activePackage) {
-                val cur = nowPlaying
-                val dur = cur?.durationMs ?: 0L
-                val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
-                GhcpMusicBridge.sendCommand("seek", positionSec = (clamped / 1000L).toInt())
-                if (cur != null) {
-                    nowPlaying = cur.copy(
-                        positionMs = clamped,
-                        positionUpdateRealtimeMs = SystemClock.elapsedRealtime(),
-                    )
-                }
-            }
-            return
-        }
-        val cur = nowPlaying
-        val dur = cur?.durationMs ?: 0L
-        val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
-        val media3 = isMedia3Session(ctrl)
-        Log.i(TAG, "seekBy(delta=$deltaMs, target=$clamped) -> pkg=${ctrl.packageName} media3=$media3")
-        if (media3) {
-            dispatchMediaKey(ctrl, if (deltaMs >= 0L) KeyEvent.KEYCODE_MEDIA_FAST_FORWARD else KeyEvent.KEYCODE_MEDIA_REWIND)
+        val cur = nowPlaying ?: return
+        val dur = cur.durationMs
+        val basePos = if (pendingSeekTrackKey == cur.trackKey && pendingSeekTargetMs >= 0L) {
+            pendingSeekTargetMs
         } else {
-            runCatching { ctrl.transportControls?.seekTo(clamped) }
-            // Optimistic immediate update for legacy seekTo; Media3 reports its exact increment directly
-            if (cur != null) {
-                nowPlaying = cur.copy(
-                    positionMs = clamped,
-                    positionUpdateRealtimeMs = SystemClock.elapsedRealtime(),
-                )
-            }
+            cur.currentPositionMs()
         }
+        val rawTarget = if (deltaMs != 0L) basePos + deltaMs else targetMs
+        val clamped = if (dur > 0L) rawTarget.coerceIn(0L, dur) else rawTarget.coerceAtLeast(0L)
+        val now = SystemClock.elapsedRealtime()
+
+        pendingSeekTrackKey = cur.trackKey
+        pendingSeekTargetMs = clamped
+        pendingSeekUntilMs = now + 2_200L
+        nowPlaying = cur.copy(
+            positionMs = clamped,
+            positionUpdateRealtimeMs = now,
+        )
+
+        // Coalesce rapid D-pad Left/Right taps (160ms) into a single clean seek IPC
+        pendingSeekDispatch?.let { mainHandler.removeCallbacks(it) }
+        val dispatch = Runnable {
+            pendingSeekDispatch = null
+            val target = pendingSeekTargetMs
+            if (target < 0L) return@Runnable
+            val ctrl = activeController
+            if (ctrl == null) {
+                val ghcp = GhcpMusicBridge.currentState
+                if (ghcp != null && ghcp.packageName == activePackage) {
+                    GhcpMusicBridge.sendCommand("seek", positionSec = (target / 1000L).toInt())
+                }
+                return@Runnable
+            }
+            val media3 = isMedia3Session(ctrl)
+            Log.i(TAG, "seekBy(target=$target) -> pkg=${ctrl.packageName} media3=$media3")
+            runCatching { ctrl.transportControls?.seekTo(target) }
+                .onFailure {
+                    if (media3) {
+                        dispatchMediaKey(ctrl, if (deltaMs >= 0L) KeyEvent.KEYCODE_MEDIA_FAST_FORWARD else KeyEvent.KEYCODE_MEDIA_REWIND)
+                    }
+                }
+        }
+        pendingSeekDispatch = dispatch
+        mainHandler.postDelayed(dispatch, 160L)
     }
 
     fun toggleFavorite() {
@@ -439,6 +490,7 @@ object MusicNowPlaying {
         mainHandler.removeCallbacks(resumeAfterSkipRunnable)
         pendingSecondPrevRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingSecondPrevRunnable = null
+        clearPendingSeek()
         resetGhcpLyricStitcher()
         GhcpMusicBridge.unbind()
         detachController()
@@ -703,6 +755,7 @@ object MusicNowPlaying {
         val trackKey = "$pkg|$effectiveTitle|$effectiveArtist"
         val trackChanged = (trackKey != fetchedTrackKey)
         if (trackChanged) {
+            clearPendingSeek()
             resetGhcpLyricStitcher()
             fetchedTrackKey = trackKey
             cachedArtwork = null
@@ -772,6 +825,11 @@ object MusicNowPlaying {
             effectiveLyrics = emptyList()
             effectiveForcedIdx = -1
         }
+        val (guardedPosMs, guardedUpdateMs) = resolveSeekGuardedPosition(
+            trackKey = trackKey,
+            reportedPosMs = posMs,
+            reportedUpdateMs = SystemClock.elapsedRealtime(),
+        )
         activePackage = pkg
         hasDuration = durMs > 0L
         nowPlaying = NowPlayingState(
@@ -781,8 +839,8 @@ object MusicNowPlaying {
             album = "",
             durationMs = durMs,
             isPlaying = effectivePlaying,
-            positionMs = posMs,
-            positionUpdateRealtimeMs = SystemClock.elapsedRealtime(),
+            positionMs = guardedPosMs,
+            positionUpdateRealtimeMs = guardedUpdateMs,
             playbackSpeed = if (gs.isPlaying) 1f else 0f,
             artwork = cachedArtwork,
             palette = cachedPalette,
@@ -1094,6 +1152,7 @@ object MusicNowPlaying {
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
 
         if (isNewTrack) {
+            clearPendingSeek()
             fetchedTrackKey = trackKey
             cachedLyricsFromSession = false
 
@@ -1161,6 +1220,11 @@ object MusicNowPlaying {
             else -> false
         }
 
+        val (guardedPos, guardedUpdate) = resolveSeekGuardedPosition(
+            trackKey = trackKey,
+            reportedPosMs = pos,
+            reportedUpdateMs = updateTime,
+        )
         activePackage = pkg
         hasDuration = duration > 0L
         nowPlaying = NowPlayingState(
@@ -1170,8 +1234,8 @@ object MusicNowPlaying {
             album = album,
             durationMs = duration,
             isPlaying = isPlaying,
-            positionMs = pos,
-            positionUpdateRealtimeMs = updateTime,
+            positionMs = guardedPos,
+            positionUpdateRealtimeMs = guardedUpdate,
             playbackSpeed = speed,
             artwork = cachedArtwork,
             palette = cachedPalette,

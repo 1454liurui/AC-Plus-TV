@@ -297,25 +297,30 @@ internal fun MusicScreensaver(
         val infoY1 = vinylY1 + vinylSize1 + leftGap1
         val lyricsX = leftColX1 + infoW1 + gap1
 
-        val vinylSize = lerp(vinylSize0, vinylSize1, morph)
-        val vinylX = lerp(vinylX0, vinylX1, morph)
-        val vinylY = lerp(vinylY0, vinylY1, morph)
-        val infoW = lerp(infoW0, infoW1, morph)
-        val infoX = lerp(infoX0, infoX1, morph)
-        val infoY = lerp(infoY0, infoY1, morph)
         val tonearmAlpha = (1f - morph * 1.45f).coerceIn(0f, 1f)
         val lyricsAlpha = ((morph - 0.16f) / 0.84f).coerceIn(0f, 1f)
+        val vinylMorphScale = 1f + ((vinylSize1 / vinylSize0) - 1f) * morph
+        val infoMorphScale = 1f + ((infoW1 / infoW0) - 1f) * morph
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .offset { IntOffset(driftX.dp.roundToPx(), driftY.dp.roundToPx()) },
+                .graphicsLayer {
+                    translationX = driftX.dp.toPx()
+                    translationY = driftY.dp.toPx()
+                },
         ) {
-            // 1) Persistent Spinning Vinyl Disc
+            // 1) Persistent Spinning Vinyl Disc — fixed size, pure GPU graphicsLayer morph
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(vinylX.roundToPx(), vinylY.roundToPx()) }
-                    .size(vinylSize),
+                    .size(vinylSize0)
+                    .graphicsLayer {
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                        translationX = lerp(vinylX0, vinylX1, morph).toPx()
+                        translationY = lerp(vinylY0, vinylY1, morph).toPx()
+                        scaleX = vinylMorphScale
+                        scaleY = vinylMorphScale
+                    },
             ) {
                 SpinningVinylDisc(
                     artwork = state.artwork,
@@ -328,56 +333,57 @@ internal fun MusicScreensaver(
                     primaryColor = primaryColor,
                     secondaryColor = secondaryColor,
                     accentColor = accentColor,
-                    size = vinylSize,
+                    size = vinylSize0,
                     tonearmAlpha = tonearmAlpha,
                     tonearmAngle = tonearmAngle,
                 )
             }
 
-            // 2) Persistent Track Info + Scrubbable Progress + Transport Controls
-            val titleSize = (28f + (21f - 28f) * morph).sp
-            val subtitleSize = (16f + (13.5f - 16f) * morph).sp
-            val centeredText = morph > 0.5f
+            // 2) Persistent Track Info + Scrubbable Progress + Transport Controls (GPU-only morph)
+            val centeredText = settledHasLyrics
 
             Column(
                 modifier = Modifier
-                    .offset { IntOffset(infoX.roundToPx(), infoY.roundToPx()) }
-                    .width(infoW),
+                    .width(infoW0)
+                    .graphicsLayer {
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+                        translationX = lerp(infoX0, infoX1, morph).toPx()
+                        translationY = lerp(infoY0, infoY1 - 18.dp, morph).toPx()
+                        scaleX = infoMorphScale
+                        scaleY = infoMorphScale
+                    },
                 horizontalAlignment = if (centeredText) Alignment.CenterHorizontally else Alignment.Start,
             ) {
-                if (morph < 0.85f) {
-                    val eyebrowAlpha = (1f - morph * 1.35f).coerceIn(0f, 1f)
-                    val eyebrowH = lerp(24.dp, 0.dp, (morph * 1.3f).coerceIn(0f, 1f))
-                    Box(
-                        modifier = Modifier
-                            .height(eyebrowH)
-                            .graphicsLayer { alpha = eyebrowAlpha },
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        BasicText(
-                            text = when {
-                                state.title.isBlank() -> if (state.isPlaying) "正在准备播放" else "未在播放"
-                                state.lyricsLoading -> "正在匹配歌词…"
-                                state.isInstrumental -> "纯音乐 · 沉浸聆听"
-                                state.isPlaying -> "正在播放"
-                                else -> "已暂停"
-                            },
-                            style = TextStyle(
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.White.copy(alpha = 0.60f),
-                                letterSpacing = 1.0.sp,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
+                val eyebrowAlpha = (1f - morph * 1.35f).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .height(22.dp)
+                        .graphicsLayer { alpha = eyebrowAlpha },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    BasicText(
+                        text = when {
+                            state.title.isBlank() -> if (state.isPlaying) "正在准备播放" else "未在播放"
+                            state.lyricsLoading -> "正在匹配歌词…"
+                            state.isInstrumental -> "纯音乐 · 沉浸聆听"
+                            state.isPlaying -> "正在播放"
+                            else -> "已暂停"
+                        },
+                        style = TextStyle(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.60f),
+                            letterSpacing = 1.0.sp,
+                        ),
+                        maxLines = 1,
+                    )
                 }
 
                 BasicText(
                     text = state.title.ifBlank { if (state.isPlaying) "正在加载曲目…" else "等待播放" },
                     style = TextStyle(
-                        fontSize = titleSize,
-                        fontWeight = if (centeredText) FontWeight.SemiBold else FontWeight.Bold,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
                         color = Color.White.copy(alpha = if (state.title.isBlank()) 0.72f else 0.96f),
                         letterSpacing = (-0.25).sp,
                         textAlign = if (centeredText) TextAlign.Center else TextAlign.Start,
@@ -391,11 +397,11 @@ internal fun MusicScreensaver(
 
                 val subtitle = remember(state.artist, state.album) { buildSubtitle(state) }
                 if (subtitle.isNotBlank()) {
-                    Spacer(Modifier.height(lerp(6.dp, 3.dp, morph)))
+                    Spacer(Modifier.height(5.dp))
                     BasicText(
                         text = subtitle,
                         style = TextStyle(
-                            fontSize = subtitleSize,
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.Normal,
                             color = Color.White.copy(alpha = 0.66f),
                             textAlign = if (centeredText) TextAlign.Center else TextAlign.Start,
@@ -406,7 +412,7 @@ internal fun MusicScreensaver(
                     )
                 }
 
-                Spacer(Modifier.height(lerp(18.dp, 10.dp, morph)))
+                Spacer(Modifier.height(16.dp))
 
                 InteractiveProgressSection(
                     durationMs = state.durationMs,
@@ -425,7 +431,7 @@ internal fun MusicScreensaver(
                     },
                 )
 
-                Spacer(Modifier.height(lerp(16.dp, 10.dp, morph)))
+                Spacer(Modifier.height(14.dp))
 
                 TransportControlRow(
                     isPlaying = state.isPlaying,
@@ -442,19 +448,19 @@ internal fun MusicScreensaver(
                 )
             }
 
-            // 3) Right Lyrics Column (vertically centered across full screen)
-            if (lyricsAlpha > 0.01f && hasLyrics) {
+            // 3) Right Lyrics Column — pre-mounted when hasLyrics is true, GPU-only slide/fade
+            if (hasLyrics) {
                 val lyricsH = (stageH - 84.dp).coerceAtLeast(320.dp)
                 val lyricsY = (stageH - lyricsH) / 2f
                 Box(
                     modifier = Modifier
-                        .offset {
-                            val slidePx = ((1f - morph) * 42.dp.toPx()).roundToInt()
-                            IntOffset(lyricsX.roundToPx() + slidePx, lyricsY.roundToPx())
-                        }
                         .width(lyricsW)
                         .height(lyricsH)
-                        .graphicsLayer { alpha = lyricsAlpha },
+                        .graphicsLayer {
+                            translationX = lyricsX.toPx() + (1f - morph) * 42.dp.toPx()
+                            translationY = lyricsY.toPx()
+                            alpha = lyricsAlpha
+                        },
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (!state.liveLyricLine.isNullOrBlank()) {
