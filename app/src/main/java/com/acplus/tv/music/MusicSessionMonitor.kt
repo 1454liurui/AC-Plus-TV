@@ -367,9 +367,16 @@ object MusicNowPlaying {
         if (ctrl == null) {
             val ghcp = GhcpMusicBridge.currentState
             if (ghcp != null && ghcp.packageName == activePackage) {
-                val dur = nowPlaying?.durationMs ?: 0L
+                val cur = nowPlaying
+                val dur = cur?.durationMs ?: 0L
                 val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
                 GhcpMusicBridge.sendCommand("seek", positionSec = (clamped / 1000L).toInt())
+                if (cur != null) {
+                    nowPlaying = cur.copy(
+                        positionMs = clamped,
+                        positionUpdateRealtimeMs = SystemClock.elapsedRealtime(),
+                    )
+                }
             }
             return
         }
@@ -604,24 +611,34 @@ object MusicNowPlaying {
             if (ghcp != null) add(ghcp.packageName)
         }
 
-        // If the currently focused Dock app is an active GHCP 1 music player (e.g. QishuiMusicTV),
-        // let GHCP drive the Music Stage directly instead of a stale/different MediaSession.
-        if (ghcp != null && (preferredFocusPkg == ghcp.packageName || byPkg.isEmpty())) {
+        // Strict 3-tier priority:
+        // Tier 1 (highest): Standard Android MediaSession (focused Dock app first, then any eligible session).
+        // Tier 2 (fallback): GHCP 1 (GenTV protocol) only when Android MediaSession has nothing for that app.
+        val focusedMediaSession = preferredFocusPkg?.let { byPkg[it] }
+        if (focusedMediaSession != null) {
+            bindController(focusedMediaSession)
+            return
+        }
+        if (ghcp != null && preferredFocusPkg == ghcp.packageName && ghcp.packageName !in byPkg) {
             applyGhcpState(ghcp)
             return
         }
 
-        // Prefer the currently focused Dock app if it has a verified background-playing session,
-        // so a paused background app (e.g. NetEase) can NEVER steal the stage from myMusic.
-        val focusedMatch = preferredFocusPkg?.let { byPkg[it] }
-        val chosen = focusedMatch
-            ?: eligible.firstOrNull { isPlayingState(it.playbackState) && isMusicSession(it) && hasTrackTitle(it.metadata) }
+        val chosen = eligible.firstOrNull { isPlayingState(it.playbackState) && isMusicSession(it) && hasTrackTitle(it.metadata) }
             ?: eligible.firstOrNull { isPlayingState(it.playbackState) && hasTrackTitle(it.metadata) }
             ?: eligible.firstOrNull { isPlayingState(it.playbackState) && isMusicSession(it) }
             ?: eligible.firstOrNull { isPausedState(it.playbackState) && isMusicSession(it) && hasTrackTitle(it.metadata) }
             ?: eligible.firstOrNull { isPausedState(it.playbackState) && hasTrackTitle(it.metadata) }
 
-        bindController(chosen)
+        if (chosen != null) {
+            bindController(chosen)
+            return
+        }
+        if (ghcp != null) {
+            applyGhcpState(ghcp)
+            return
+        }
+        bindController(null)
     }
 
     private var lastGhcpImageUri: String? = null
@@ -643,6 +660,10 @@ object MusicNowPlaying {
     }
 
     private fun onGhcpMusicState(gs: GhcpMusicBridge.GhcpState?) {
+        // Keep the Music Stage mounted during brief track-switch/seek "loading" frames even if title is temporarily blank
+        if (gs != null && gs.isLoading && gs.title.isBlank() && activePackage == gs.packageName && activeController == null) {
+            return
+        }
         val activeGhcp = gs?.takeIf { it.isActiveTrack }
         activePackages = buildSet {
             addAll(controllersByPkg.keys)
@@ -660,6 +681,8 @@ object MusicNowPlaying {
             }
             return
         }
+        // Tier 1 (Android MediaSession) ALWAYS wins if this package already publishes a MediaSession
+        if (activeGhcp.packageName in controllersByPkg) return
         if (activeController == null || preferredFocusPkg == activeGhcp.packageName || activePackage == activeGhcp.packageName) {
             applyGhcpState(activeGhcp)
         }
@@ -668,8 +691,12 @@ object MusicNowPlaying {
     private fun applyGhcpState(gs: GhcpMusicBridge.GhcpState) {
         if (activeController != null) detachController()
         val pkg = gs.packageName
-        val durMs = gs.durationSec * 1000L
+        val prevState = nowPlaying?.takeIf { it.packageName == pkg }
+        val rawDurMs = gs.durationSec * 1000L
+        // Preserve duration during brief "loading" transitions so the focusable seek bar never unmounts and drops focus
+        val durMs = if (rawDurMs > 0L) rawDurMs else if (gs.isLoading) (prevState?.durationMs ?: 0L) else 0L
         val posMs = gs.positionSec * 1000L
+        val effectivePlaying = if (gs.isLoading) (prevState?.isPlaying ?: true) else gs.isPlaying
         val trackKey = "$pkg|${gs.title}|${gs.artist}"
         val trackChanged = (trackKey != fetchedTrackKey)
         val hasAppLyrics = gs.lines.any { it.isNotBlank() }
@@ -720,7 +747,7 @@ object MusicNowPlaying {
             artist = gs.artist,
             album = "",
             durationMs = durMs,
-            isPlaying = gs.isPlaying,
+            isPlaying = effectivePlaying,
             positionMs = posMs,
             positionUpdateRealtimeMs = SystemClock.elapsedRealtime(),
             playbackSpeed = if (gs.isPlaying) 1f else 0f,

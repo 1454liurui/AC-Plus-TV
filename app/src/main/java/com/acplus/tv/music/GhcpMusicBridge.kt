@@ -46,7 +46,9 @@ object GhcpMusicBridge {
         val seekable: Boolean,
     ) {
         val isPlaying: Boolean get() = status == "playing"
-        val isActiveTrack: Boolean get() = (status == "playing" || status == "paused") && title.isNotBlank()
+        val isLoading: Boolean get() = status == "loading"
+        val isActiveTrack: Boolean get() =
+            (status == "playing" || status == "paused" || status == "loading") && title.isNotBlank()
         val currentLyric: String?
             get() = lines.getOrNull(activeLine)?.takeIf { it.isNotBlank() }
     }
@@ -94,9 +96,9 @@ object GhcpMusicBridge {
 
         val ep = resolveEndpoint(ctx, pkg)
         if (ep == null) {
-            // If we were bound to another app that is NOT currently playing, release it cleanly
+            // If we were bound to another app that is NOT currently active, release it cleanly
             val cur = currentState
-            if (boundPkg != null && (cur == null || !cur.isPlaying)) {
+            if (boundPkg != null && (cur == null || !cur.isActiveTrack)) {
                 unbind()
             }
             return
