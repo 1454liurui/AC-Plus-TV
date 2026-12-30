@@ -20,7 +20,6 @@ object AppBackgrounds {
     private const val MAX_H = 2160
     private const val MAX_BYTES = 16L * 1024 * 1024
     private const val INDEX_URL = "https://acplus-tv.pages.dev/topshelf/index.json"
-    private const val INDEX_REFRESH_MS = 6L * 60 * 60 * 1000
 
     @Volatile private var remoteDefaults: Map<String, String> = emptyMap()
     @Volatile private var remoteWideDefaults: Map<String, String> = emptyMap()
@@ -78,10 +77,10 @@ object AppBackgrounds {
         return changed
     }
 
-    private fun refreshIndexIfNeeded() {
+    fun refreshIndexIfNeeded() {
         if (!::appContext.isInitialized || indexFetching) return
         val f = indexFile()
-        if (f.exists() && System.currentTimeMillis() - f.lastModified() < INDEX_REFRESH_MS) return
+        if (f.exists() && com.acplus.tv.system.RefreshSlots.isFresh(f.lastModified())) return
         indexFetching = true
         Thread {
             try {

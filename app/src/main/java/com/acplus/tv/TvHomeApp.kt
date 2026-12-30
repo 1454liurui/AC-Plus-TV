@@ -70,6 +70,7 @@ class TvHomeApp : Application() {
             }
         }
         appScope.launch(Dispatchers.IO) { YoutubeSubs.refreshAllIfStale() }
+        com.acplus.tv.apps.AppBackgrounds.refreshIndexIfNeeded()
     }
 
     private fun startSlotTick() {
