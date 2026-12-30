@@ -223,6 +223,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun reload() {
         TopShelfContent.clearAppCache()
+        if (loaded) com.acplus.tv.apps.AppBackgrounds.refreshIndexIfNeeded(force = true)
         if (Build.VERSION.SDK_INT >= 26) {
             packagesSeen = context.packageManager.getChangedPackages(0)?.sequenceNumber ?: packagesSeen
         }

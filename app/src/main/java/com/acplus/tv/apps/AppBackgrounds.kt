@@ -77,10 +77,10 @@ object AppBackgrounds {
         return changed
     }
 
-    fun refreshIndexIfNeeded() {
+    fun refreshIndexIfNeeded(force: Boolean = false) {
         if (!::appContext.isInitialized || indexFetching) return
         val f = indexFile()
-        if (f.exists() && com.acplus.tv.system.RefreshSlots.isFresh(f.lastModified())) return
+        if (!force && f.exists() && com.acplus.tv.system.RefreshSlots.isFresh(f.lastModified())) return
         indexFetching = true
         Thread {
             try {
