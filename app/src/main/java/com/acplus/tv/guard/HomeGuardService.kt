@@ -1875,7 +1875,7 @@ class HomeGuardService : AccessibilityService() {
         if (event.keyCode !in VOLUME_KEYS) keyAtElapsed = SystemClock.elapsedRealtime()
         if (!GuardSetup.isUserUnlocked(this)) return false
         if (event.keyCode in VOLUME_KEYS) {
-            return if (filteringForCecOnly || isDefaultHome()) {
+            return if (filteringForCecOnly || (isDefaultHome() && defaultHomeNeedsHomeFilter)) {
                 false
             } else {
                 takeVolumeKey(event)
