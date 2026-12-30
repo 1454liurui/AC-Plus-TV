@@ -69,6 +69,8 @@ object GhcpMusicBridge {
     private var activeToken: Int = 0
     private var remoteMessenger: Messenger? = null
     private var confirmedMusicTemplate: Boolean = false
+    private var hasHadActiveTrack: Boolean = false
+    private var leftHomeSinceLastBind: Boolean = false
     private var connection: ServiceConnection? = null
     private var pendingCommand: Pair<String, Int?>? = null
 
@@ -95,38 +97,39 @@ object GhcpMusicBridge {
     fun isServiceAliveFor(pkg: String?): Boolean =
         pkg != null && pkg == boundPkg && confirmedMusicTemplate && isBinderAlive()
 
-    /** Called when Dock focus changes to [pkg] (or null). Binds GHCP 1 music apps on demand. */
+    /**
+     * Called when Dock focus changes to [pkg] (or null).
+     * Never cold-starts a GHCP app just from scrolling past its icon on the Dock:
+     * only binds when the user actually left Home and returned (e.g. after opening the app).
+     */
     fun onFocusPackage(pkg: String?) {
         val ctx = appContext ?: return
         if (pkg == null) return
         if (pkg == boundPkg && connection != null && (remoteMessenger == null || isBinderAlive())) return
 
-        val ep = resolveEndpoint(ctx, pkg)
-        if (ep == null) {
-            // Keep the bound GHCP music service alive while its process is still running,
-            // even if the current track failed/went idle, so switching Dock icons never kills the Music Stage.
-            if (boundPkg != null && !isBinderAlive()) {
-                unbind()
-            }
-            return
+        if (boundPkg != null && !isBinderAlive()) {
+            unbind()
         }
+        if (!leftHomeSinceLastBind) return
+
+        val ep = resolveEndpoint(ctx, pkg) ?: return
+        leftHomeSinceLastBind = false
         bind(ctx, ep)
     }
 
-    /** Periodic health check: if the remote Binder died silently, immediately re-bind. */
-    fun ensureAlive(focusedPkg: String?) {
-        val ctx = appContext ?: return
-        val pkg = boundPkg ?: focusedPkg ?: return
+    /** Periodic health check: if the remote Binder died (process killed/stopped), unbind cleanly without resurrecting it. */
+    fun ensureAlive() {
         if (connection != null && remoteMessenger != null && !isBinderAlive()) {
-            Log.w(TAG, "GHCP binder died for $pkg, re-binding")
-            val ep = boundEndpoint ?: resolveEndpoint(ctx, pkg) ?: return
-            bind(ctx, ep)
+            Log.w(TAG, "GHCP binder died for $boundPkg, unbinding cleanly")
+            unbind()
         }
     }
 
     fun onHomeResumed(focusedPkg: String?) {
-        if (focusedPkg != null) onFocusPackage(focusedPkg)
-        ensureAlive(focusedPkg)
+        if (leftHomeSinceLastBind && focusedPkg != null) {
+            onFocusPackage(focusedPkg)
+        }
+        ensureAlive()
         // Re-claim the GHCP session on every Home resume: some GHCP providers (e.g. QishuiMusicTV)
         // hold only one active host session at a time, so opening another GHCP host (e.g. GenTV)
         // silently replaces our replyTo/token while keeping our Binder alive. Re-sending MSG_REQUEST
@@ -152,12 +155,13 @@ object GhcpMusicBridge {
                 true
             }.getOrDefault(false)
             if (!ok) {
-                appContext?.let { bind(it, ep) }
+                unbind()
             }
         }
     }
 
     fun onHomePaused() {
+        leftHomeSinceLastBind = true
         // Keep bound GHCP music service alive while its process is still running;
         // only clean up if the Binder already died.
         if (boundPkg != null && !isBinderAlive()) {
@@ -214,6 +218,7 @@ object GhcpMusicBridge {
         boundEndpoint = null
         activeToken = 0
         confirmedMusicTemplate = false
+        hasHadActiveTrack = false
         pendingCommand = null
         if (ctx != null && conn != null) {
             runCatching { ctx.unbindService(conn) }
@@ -275,8 +280,8 @@ object GhcpMusicBridge {
 
             override fun onBindingDied(name: ComponentName?) {
                 if (activeToken == token) {
-                    Log.w(TAG, "GHCP binding died for ${ep.packageName}, re-binding")
-                    bind(ctx, ep)
+                    Log.w(TAG, "GHCP binding died for ${ep.packageName}, unbinding cleanly")
+                    unbind()
                 }
             }
 
@@ -335,6 +340,15 @@ object GhcpMusicBridge {
                     )
                 }
                 confirmedMusicTemplate = true
+                if (parsed.isActiveTrack) {
+                    hasHadActiveTrack = true
+                } else if (!hasHadActiveTrack && parsed.title.isNotBlank()) {
+                    // App was never playing (only returned idle/history state on probe) — unbind
+                    // immediately so we do not keep its background service alive or pop up the stage.
+                    Log.i(TAG, "GHCP $pkg is idle with no active playback, unbinding")
+                    unbind()
+                    return
+                }
                 currentState = parsed
                 onStateCallback?.invoke(parsed)
             }

@@ -154,6 +154,7 @@ object MusicNowPlaying {
      * automatically re-detected if the player restarts or changes version.
      */
     private val lyricCapableTokens = HashSet<MediaSession.Token>()
+    private val lyricCapablePkgs = HashSet<String>()
     private val ghcpLyricCapablePkgs = HashSet<String>()
 
     private var appContext: Context? = null
@@ -208,7 +209,7 @@ object MusicNowPlaying {
     private val periodicRefresh = object : Runnable {
         override fun run() {
             if (!started) return
-            GhcpMusicBridge.ensureAlive(preferredFocusPkg)
+            GhcpMusicBridge.ensureAlive()
             refreshSessions()
             mainHandler.postDelayed(this, 3_000L)
         }
@@ -410,6 +411,18 @@ object MusicNowPlaying {
 
     fun seekBy(deltaMs: Long, targetMs: Long) {
         val cur = nowPlaying ?: return
+        val ctrl = activeController
+        if (ctrl != null && isMedia3Session(ctrl)) {
+            // Media3 silently drops legacy TransportControls.seekTo() from non-notification
+            // controllers without throwing; dispatch standard media seek keys directly instead,
+            // and let Media3's immediate PlaybackState callback drive the exact position.
+            clearPendingSeek()
+            val keyCode = if (deltaMs >= 0L) KeyEvent.KEYCODE_MEDIA_FAST_FORWARD else KeyEvent.KEYCODE_MEDIA_REWIND
+            Log.i(TAG, "seekBy(delta=$deltaMs, key=$keyCode) -> pkg=${ctrl.packageName} media3=true")
+            dispatchMediaKey(ctrl, keyCode)
+            return
+        }
+
         val dur = cur.durationMs
         val basePos = if (pendingSeekTrackKey == cur.trackKey && pendingSeekTargetMs >= 0L) {
             pendingSeekTargetMs
@@ -434,22 +447,16 @@ object MusicNowPlaying {
             pendingSeekDispatch = null
             val target = pendingSeekTargetMs
             if (target < 0L) return@Runnable
-            val ctrl = activeController
-            if (ctrl == null) {
+            val active = activeController
+            if (active == null) {
                 val ghcp = GhcpMusicBridge.currentState
                 if (ghcp != null && ghcp.packageName == activePackage) {
                     GhcpMusicBridge.sendCommand("seek", positionSec = (target / 1000L).toInt())
                 }
                 return@Runnable
             }
-            val media3 = isMedia3Session(ctrl)
-            Log.i(TAG, "seekBy(target=$target) -> pkg=${ctrl.packageName} media3=$media3")
-            runCatching { ctrl.transportControls?.seekTo(target) }
-                .onFailure {
-                    if (media3) {
-                        dispatchMediaKey(ctrl, if (deltaMs >= 0L) KeyEvent.KEYCODE_MEDIA_FAST_FORWARD else KeyEvent.KEYCODE_MEDIA_REWIND)
-                    }
-                }
+            Log.i(TAG, "seekBy(target=$target) -> pkg=${active.packageName} media3=false")
+            runCatching { active.transportControls?.seekTo(target) }
         }
         pendingSeekDispatch = dispatch
         mainHandler.postDelayed(dispatch, 160L)
@@ -664,8 +671,9 @@ object MusicNowPlaying {
         controllersByPkg = byPkg
         val rawGhcp = GhcpMusicBridge.currentState
         val ghcp = rawGhcp?.takeIf {
-            it.isActiveTrack || GhcpMusicBridge.isServiceAliveFor(it.packageName) ||
-                (activeController == null && activePackage == it.packageName)
+            it.isActiveTrack ||
+                ((hasHadGhcpTrackForPkg(it.packageName) || (activeController == null && activePackage == it.packageName)) &&
+                    GhcpMusicBridge.isServiceAliveFor(it.packageName))
         }
         activePackages = buildSet {
             addAll(byPkg.keys)
@@ -732,7 +740,7 @@ object MusicNowPlaying {
         }
         val stageAlreadyMountedForPkg = gs != null && activePackage == gs.packageName && activeController == null
         val serviceAliveForPkg = gs != null && GhcpMusicBridge.isServiceAliveFor(gs.packageName) &&
-            (stageAlreadyMountedForPkg || hasHadGhcpTrackForPkg(gs.packageName) || gs.title.isNotBlank())
+            (stageAlreadyMountedForPkg || hasHadGhcpTrackForPkg(gs.packageName))
         val activeGhcp = gs?.takeIf {
             it.isActiveTrack || ((stageAlreadyMountedForPkg || serviceAliveForPkg) && it.packageName !in controllersByPkg)
         }
@@ -1033,11 +1041,16 @@ object MusicNowPlaying {
             detachController()
             activeController = chosen
             runCatching { chosen.registerCallback(controllerCallback, mainHandler) }
-            val initialExtras = runCatching { chosen.extras }.getOrNull()
-            if (hasLyricExtraKey(initialExtras)) lyricCapableTokens.add(chosen.sessionToken)
+            val initialExtras = readSessionExtras(chosen)
+            if (hasLyricExtraKey(initialExtras)) {
+                lyricCapableTokens.add(chosen.sessionToken)
+                chosen.packageName?.let { lyricCapablePkgs.add(it) }
+            }
             syncFromActiveController()
-            applySessionExtras(chosen, initialExtras)
-            syncFromActiveController()
+            if (!cachedLyricsFromSession && hasLyricExtraKey(initialExtras)) {
+                applySessionExtras(chosen, initialExtras)
+                syncFromActiveController()
+            }
             return
         }
         syncFromActiveController()
@@ -1050,6 +1063,16 @@ object MusicNowPlaying {
         activeController = null
     }
 
+    private fun readSessionExtras(ctrl: MediaController): android.os.Bundle? {
+        val primary = runCatching { ctrl.extras }.getOrNull()
+        if (hasLyricExtraKey(primary)) return primary
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
+            val pbExtras = runCatching { ctrl.playbackState?.extras }.getOrNull()
+            if (hasLyricExtraKey(pbExtras)) return pbExtras
+        }
+        return primary
+    }
+
     private fun hasLyricExtraKey(extras: android.os.Bundle?): Boolean = extras != null && (
         extras.containsKey("com.mytv.mymusic.extra.LYRIC_LRC") ||
             extras.containsKey("lyric_lrc") ||
@@ -1057,7 +1080,8 @@ object MusicNowPlaying {
         )
 
     private fun applySessionExtras(ctrl: MediaController, extras: android.os.Bundle?) {
-        if (!hasLyricExtraKey(extras)) {
+        val effectiveExtras = if (hasLyricExtraKey(extras)) extras else readSessionExtras(ctrl)
+        if (!hasLyricExtraKey(effectiveExtras)) {
             if (cachedLyricsFromSession) {
                 cachedLyrics = emptyList()
                 cachedInstrumental = false
@@ -1067,25 +1091,27 @@ object MusicNowPlaying {
             return
         }
         lyricCapableTokens.add(ctrl.sessionToken)
-        val raw = extras!!.getString("com.mytv.mymusic.extra.LYRIC_LRC")
-            ?: extras.getString("lyric_lrc")
-            ?: extras.getString("lyrics_lrc")
+        ctrl.packageName?.let { lyricCapablePkgs.add(it) }
+        val raw = effectiveExtras!!.getString("com.mytv.mymusic.extra.LYRIC_LRC")
+            ?: effectiveExtras.getString("lyric_lrc")
+            ?: effectiveExtras.getString("lyrics_lrc")
         if (raw.isNullOrBlank()) {
             cachedLyrics = emptyList()
             cachedInstrumental = false
             cachedLyricsLoading = false
-            cachedLyricsFromSession = false
+            cachedLyricsFromSession = true
             return
         }
-        val trans = extras.getString("com.mytv.mymusic.extra.LYRIC_TRANSLATION")
-            ?: extras.getString("lyric_tlyric")
-            ?: extras.getString("lyrics_translation")
+        val trans = effectiveExtras.getString("com.mytv.mymusic.extra.LYRIC_TRANSLATION")
+            ?: effectiveExtras.getString("lyric_tlyric")
+            ?: effectiveExtras.getString("lyrics_translation")
             ?: ""
         val parsed = LyricsRepository.parseLrc(raw, trans)
+        Log.i(TAG, "sessionLyrics applied pkg=${ctrl.packageName} rawLen=${raw.length} lines=${parsed.size}")
         cachedLyrics = parsed
         cachedInstrumental = false
         cachedLyricsLoading = false
-        cachedLyricsFromSession = parsed.isNotEmpty()
+        cachedLyricsFromSession = true
     }
 
     private fun syncFromActiveController() {
@@ -1160,7 +1186,12 @@ object MusicNowPlaying {
 
         val trackKey = "$pkg|$title|$artist"
         val isNewTrack = trackKey != fetchedTrackKey
-        val playerProvidesLyrics = ctrl.sessionToken in lyricCapableTokens
+        val liveExtras = readSessionExtras(ctrl)
+        if (hasLyricExtraKey(liveExtras)) {
+            lyricCapableTokens.add(ctrl.sessionToken)
+            lyricCapablePkgs.add(pkg)
+        }
+        val playerProvidesLyrics = ctrl.sessionToken in lyricCapableTokens || pkg in lyricCapablePkgs
 
         // Extract inline bitmap if MediaMetadata already includes one, or title-matched Notification largeIcon
         val matchedNotifArt = notifArtworkByPkg[pkg]
@@ -1179,7 +1210,12 @@ object MusicNowPlaying {
             fetchedTrackKey = trackKey
             cachedLyricsFromSession = false
 
-            if (playerProvidesLyrics) {
+            if (hasLyricExtraKey(liveExtras)) {
+                // Player already exposed synced lyrics in session/playback extras before
+                // onMetadataChanged arrived — consume them immediately so we never wipe them
+                // or trigger online matching.
+                applySessionExtras(ctrl, liveExtras)
+            } else if (playerProvidesLyrics) {
                 // Player exposes its own lyrics interface via onExtrasChanged: do not run
                 // third-party online matching; wait cleanly for the player's next extras push.
                 cachedLyrics = emptyList()
@@ -1324,7 +1360,10 @@ object MusicNowPlaying {
 
                 mainHandler.post {
                     if (fetchedTrackKey != trackKey) return@post
-                    if (needLyrics && !cachedLyricsFromSession && result != null) {
+                    val activeProvidesLyrics = activeController?.let {
+                        it.sessionToken in lyricCapableTokens || it.packageName in lyricCapablePkgs
+                    } == true
+                    if (needLyrics && !cachedLyricsFromSession && !activeProvidesLyrics && result != null) {
                         cachedLyrics = result.lines
                         cachedInstrumental = result.isInstrumental
                         cachedLyricsLoading = false
