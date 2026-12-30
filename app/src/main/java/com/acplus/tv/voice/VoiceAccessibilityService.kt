@@ -1,26 +1,17 @@
 package com.acplus.tv.voice
 
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Path
 import android.graphics.Rect
-import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.util.Log
 import android.view.Display
-import android.view.KeyEvent
-import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.acplus.tv.LocalAdbGrants
-import com.acplus.tv.system.SystemProbe
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -48,55 +39,7 @@ class VoiceAccessibilityService : AccessibilityService() {
         Log.i(TAG, "VoiceAccessibilityService connected")
     }
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private var volRepeatDir = 0
-    private var volRepeatUntil = 0L
-    private var volRepeatFirstTick = false
-    private var volAfterInitial: Int? = null
-
-    private fun currentMusicVolume(): Int? = runCatching {
-        (getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
-            ?.getStreamVolume(AudioManager.STREAM_MUSIC)
-    }.getOrNull()
-
-    private val volSnapshotRunnable = Runnable {
-        if (volRepeatDir != 0) {
-            volAfterInitial = currentMusicVolume()
-        }
-    }
-
-    private val volRepeatRunnable: Runnable = object : Runnable {
-        override fun run() {
-            val dir = volRepeatDir
-            if (dir == 0 || SystemClock.uptimeMillis() > volRepeatUntil) {
-                cancelVolumeRepeat()
-                return
-            }
-            if (volRepeatFirstTick) {
-                volRepeatFirstTick = false
-                val now = currentMusicVolume()
-                if (volAfterInitial != null && now != null && now != volAfterInitial) {
-                    // System or HomeGuardService is already repeating volume natively.
-                    cancelVolumeRepeat()
-                    return
-                }
-            }
-            SystemProbe.adjustVolume(this@VoiceAccessibilityService, dir, fromKey = true, showUi = true)
-            val delay = ViewConfiguration.getKeyRepeatDelay().toLong().coerceAtLeast(50L)
-            mainHandler.postDelayed(this, delay)
-        }
-    }
-
-    private fun cancelVolumeRepeat() {
-        volRepeatDir = 0
-        volRepeatFirstTick = false
-        volAfterInitial = null
-        mainHandler.removeCallbacks(volSnapshotRunnable)
-        mainHandler.removeCallbacks(volRepeatRunnable)
-    }
-
     override fun onDestroy() {
-        cancelVolumeRepeat()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -107,50 +50,10 @@ class VoiceAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() {
-        cancelVolumeRepeat()
-    }
-
-    override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                cancelVolumeRepeat()
-                volRepeatDir = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
-                volRepeatFirstTick = true
-                volRepeatUntil = SystemClock.uptimeMillis() + VOLUME_REPEAT_MAX_MS
-                val repeatTimeout = ViewConfiguration.getKeyRepeatTimeout().toLong().coerceAtLeast(350L)
-                mainHandler.postDelayed(volSnapshotRunnable, 150L)
-                mainHandler.postDelayed(volRepeatRunnable, repeatTimeout)
-            } else if (event.action == KeyEvent.ACTION_UP) {
-                cancelVolumeRepeat()
-            }
-            return false
-        }
-        if (volRepeatDir != 0) cancelVolumeRepeat()
-        if (event.keyCode == KeyEvent.KEYCODE_HOME && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            com.acplus.tv.apps.AppSnapshotStore.onHomePressedFromApp(this)
-        }
-        if (VoiceAssistant.showCapsule && event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                VoiceAssistant.stopSession()
-            }
-            return true
-        }
-        if (event.keyCode == KeyEvent.KEYCODE_SEARCH ||
-            event.keyCode == KeyEvent.KEYCODE_VOICE_ASSIST ||
-            event.keyCode == KeyEvent.KEYCODE_ASSIST
-        ) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                VoiceAssistant.toggleSession()
-            }
-            return true
-        }
-        return super.onKeyEvent(event)
-    }
+    override fun onInterrupt() {}
 
     companion object {
         private const val TAG = "VoiceA11y"
-        private const val VOLUME_REPEAT_MAX_MS = 8_000L
 
         @Volatile
         var instance: VoiceAccessibilityService? = null
@@ -518,17 +421,10 @@ class VoiceAccessibilityService : AccessibilityService() {
                 }
             }
             // Fallback for canvas/game/WebGL apps with no Accessibility tree: direct hardware ADB tap
-            val adbOk = runCatching {
+            return runCatching {
                 LocalAdbGrants.runShellSync(context, "input tap $px $py")
                 true
             }.getOrDefault(false)
-            if (adbOk) return true
-            return if (svc != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                val path = Path().apply { moveTo(px.toFloat(), py.toFloat()) }
-                val stroke = GestureDescription.StrokeDescription(path, 0L, 45L)
-                val gesture = GestureDescription.Builder().addStroke(stroke).build()
-                runCatching { svc.dispatchGesture(gesture, null, null) }.getOrDefault(false)
-            } else false
         }
 
         private fun performClickOrTap(svc: VoiceAccessibilityService, item: ScreenItem): Boolean {
