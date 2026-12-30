@@ -80,7 +80,8 @@ object AppBackgrounds {
     fun refreshIndexIfNeeded(force: Boolean = false) {
         if (!::appContext.isInitialized || indexFetching) return
         val f = indexFile()
-        if (!force && f.exists() && com.acplus.tv.system.RefreshSlots.isFresh(f.lastModified())) return
+        val missingOnDisk = !f.exists()
+        if (!force && !missingOnDisk && com.acplus.tv.system.RefreshSlots.isFresh(f.lastModified())) return
         indexFetching = true
         Thread {
             try {
@@ -96,12 +97,13 @@ object AppBackgrounds {
                 }
                 if (!body.isNullOrBlank()) {
                     val updated = parseIndexJson(body)
+                    dir.mkdirs()
                     val tmp = File(dir, "topshelf-index.json.tmp")
                     runCatching {
                         tmp.writeText(body, Charsets.UTF_8)
                         if (!tmp.renameTo(f)) tmp.delete()
                     }
-                    if (updated) {
+                    if (updated || missingOnDisk) {
                         Handler(Looper.getMainLooper()).post { changed() }
                     }
                 }
@@ -134,12 +136,18 @@ object AppBackgrounds {
 
     fun ensureLoaded(pkg: String) {
         if (!::dir.isInitialized || has(pkg)) return
+        if (!indexFile().exists()) {
+            refreshIndexIfNeeded()
+        }
         val u = url(pkg)
         if (u.isNotBlank()) restore(pkg, u)
     }
 
     fun ensureWideLoaded(pkg: String) {
         if (!::dir.isInitialized || hasWide(pkg)) return
+        if (!indexFile().exists()) {
+            refreshIndexIfNeeded()
+        }
         val u = wideUrl(pkg)
         if (u.isNotBlank()) restoreWide(pkg, u)
     }
@@ -336,6 +344,7 @@ object AppBackgrounds {
         val candidates = if (u.protocol == "http") listOf("https://" + safeUrl.substring(7), safeUrl) else listOf(safeUrl)
         var tmp: File? = null
         return try {
+            context.cacheDir.mkdirs()
             val tmpFile = File.createTempFile("appbg", ".bin", context.cacheDir)
             tmp = tmpFile
             var downloaded = false
@@ -377,6 +386,7 @@ object AppBackgrounds {
                 Images.decodeCover(tmpFile, MAX_W, MAX_H)
             } ?: return false
             try {
+                dir.mkdirs()
                 val outTmp = File.createTempFile("appbg-out", ".jpg", dir)
                 try {
                     outTmp.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
