@@ -80,10 +80,10 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -373,10 +373,8 @@ internal fun MusicNowPlayingShelf(
             }
 
             // 2) Persistent Track Info + Scrubbable Progress + 16-bar Spectrum + 3 Glass Controls
-            // Fixed width & font sizes -> zero text re-shaping or layout churn during morph;
-            // all translation & scaling runs on the GPU via graphicsLayer.
-            val centeredText = settledHasLyrics
-
+            // Fixed width & font sizes -> zero text re-shaping or discrete TextAlign snap during morph;
+            // all translation, centering & scaling runs continuously on the GPU via graphicsLayer.
             Column(
                 modifier = Modifier
                     .width(infoW0)
@@ -387,7 +385,7 @@ internal fun MusicNowPlayingShelf(
                         scaleX = infoMorphScale
                         scaleY = infoMorphScale
                     },
-                horizontalAlignment = if (centeredText) Alignment.CenterHorizontally else Alignment.Start,
+                horizontalAlignment = Alignment.Start,
             ) {
                 // Status eyebrow gently fades out on GPU without mutating layout height
                 val eyebrowAlpha = (1f - morph * 1.35f).coerceIn(0f, 1f)
@@ -415,37 +413,36 @@ internal fun MusicNowPlayingShelf(
                     )
                 }
 
-                BasicText(
-                    text = state.title.ifBlank { if (state.isPlaying) "正在加载曲目…" else "等待播放" },
-                    style = TextStyle(
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White.copy(alpha = if (state.title.isBlank()) 0.72f else 0.96f),
-                        letterSpacing = (-0.25).sp,
-                        textAlign = if (centeredText) TextAlign.Center else TextAlign.Start,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2200),
-                )
+                MorphAlignedBox(morph = morph) {
+                    BasicText(
+                        text = state.title.ifBlank { if (state.isPlaying) "正在加载曲目…" else "等待播放" },
+                        style = TextStyle(
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White.copy(alpha = if (state.title.isBlank()) 0.72f else 0.96f),
+                            letterSpacing = (-0.25).sp,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2200),
+                    )
+                }
 
                 val subtitle = remember(state.artist, state.album) { buildSubtitle(state) }
                 if (subtitle.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
-                    BasicText(
-                        text = subtitle,
-                        style = TextStyle(
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = Color.White.copy(alpha = 0.66f),
-                            textAlign = if (centeredText) TextAlign.Center else TextAlign.Start,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    MorphAlignedBox(morph = morph) {
+                        BasicText(
+                            text = subtitle,
+                            style = TextStyle(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = Color.White.copy(alpha = 0.66f),
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -457,7 +454,7 @@ internal fun MusicNowPlayingShelf(
                     frameTick = frameTick,
                     accentColor = accentColor,
                     isPlaying = state.isPlaying,
-                    widthFraction = if (centeredText) 0.94f else 1.0f,
+                    widthFraction = 1.0f,
                     seekRequester = seekRequester,
                     onUp = onExitUp,
                     onDown = onSeekDown,
@@ -469,17 +466,19 @@ internal fun MusicNowPlayingShelf(
 
                 Spacer(Modifier.height(12.dp))
 
-                TransportControlRow(
-                    isPlaying = state.isPlaying,
-                    supportsFavorite = state.supportsFavorite,
-                    isFavorited = state.isFavorited,
-                    prevRequester = prevRequester,
-                    playPauseRequester = playPauseRequester,
-                    nextRequester = nextRequester,
-                    favRequester = favRequester,
-                    onExitUp = onControlsUp,
-                    onExitDown = onExitDown,
-                )
+                MorphAlignedBox(morph = morph) {
+                    TransportControlRow(
+                        isPlaying = state.isPlaying,
+                        supportsFavorite = state.supportsFavorite,
+                        isFavorited = state.isFavorited,
+                        prevRequester = prevRequester,
+                        playPauseRequester = playPauseRequester,
+                        nextRequester = nextRequester,
+                        favRequester = favRequester,
+                        onExitUp = onControlsUp,
+                        onExitDown = onExitDown,
+                    )
+                }
             }
 
             // 3) Right Lyrics Panel — pre-mounted as soon as hasLyrics is true so LazyColumn
@@ -513,6 +512,37 @@ internal fun MusicNowPlayingShelf(
             }
         }
     }
+    }
+}
+
+/**
+ * Smoothly interpolates a child between start-aligned (morph = 0f) and horizontally centered
+ * (morph = 1f) purely via GPU translationX — zero discrete TextAlign/Alignment snap frames.
+ */
+@Composable
+internal fun MorphAlignedBox(
+    morph: Float,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    var containerW by remember { mutableIntStateOf(0) }
+    var childW by remember { mutableIntStateOf(0) }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { containerW = it.width },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            modifier = Modifier
+                .onSizeChanged { childW = it.width }
+                .graphicsLayer {
+                    val centerOffset = ((containerW - childW).coerceAtLeast(0)) / 2f
+                    translationX = centerOffset * morph
+                },
+        ) {
+            content()
+        }
     }
 }
 

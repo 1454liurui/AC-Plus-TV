@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -340,8 +339,6 @@ internal fun MusicScreensaver(
             }
 
             // 2) Persistent Track Info + Scrubbable Progress + Transport Controls (GPU-only morph)
-            val centeredText = settledHasLyrics
-
             Column(
                 modifier = Modifier
                     .width(infoW0)
@@ -352,7 +349,7 @@ internal fun MusicScreensaver(
                         scaleX = infoMorphScale
                         scaleY = infoMorphScale
                     },
-                horizontalAlignment = if (centeredText) Alignment.CenterHorizontally else Alignment.Start,
+                horizontalAlignment = Alignment.Start,
             ) {
                 val eyebrowAlpha = (1f - morph * 1.35f).coerceIn(0f, 1f)
                 Box(
@@ -379,37 +376,36 @@ internal fun MusicScreensaver(
                     )
                 }
 
-                BasicText(
-                    text = state.title.ifBlank { if (state.isPlaying) "正在加载曲目…" else "等待播放" },
-                    style = TextStyle(
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White.copy(alpha = if (state.title.isBlank()) 0.72f else 0.96f),
-                        letterSpacing = (-0.25).sp,
-                        textAlign = if (centeredText) TextAlign.Center else TextAlign.Start,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2200),
-                )
+                MorphAlignedBox(morph = morph) {
+                    BasicText(
+                        text = state.title.ifBlank { if (state.isPlaying) "正在加载曲目…" else "等待播放" },
+                        style = TextStyle(
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White.copy(alpha = if (state.title.isBlank()) 0.72f else 0.96f),
+                            letterSpacing = (-0.25).sp,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2200),
+                    )
+                }
 
                 val subtitle = remember(state.artist, state.album) { buildSubtitle(state) }
                 if (subtitle.isNotBlank()) {
                     Spacer(Modifier.height(5.dp))
-                    BasicText(
-                        text = subtitle,
-                        style = TextStyle(
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = Color.White.copy(alpha = 0.66f),
-                            textAlign = if (centeredText) TextAlign.Center else TextAlign.Start,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    MorphAlignedBox(morph = morph) {
+                        BasicText(
+                            text = subtitle,
+                            style = TextStyle(
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = Color.White.copy(alpha = 0.66f),
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -421,7 +417,7 @@ internal fun MusicScreensaver(
                     frameTick = frameTick,
                     accentColor = accentColor,
                     isPlaying = state.isPlaying,
-                    widthFraction = if (centeredText) 0.94f else 1.0f,
+                    widthFraction = 1.0f,
                     seekRequester = seekRequester,
                     onUp = {},
                     onDown = { runCatching { playPauseRequester.requestFocus() } },
@@ -433,19 +429,21 @@ internal fun MusicScreensaver(
 
                 Spacer(Modifier.height(14.dp))
 
-                TransportControlRow(
-                    isPlaying = state.isPlaying,
-                    supportsFavorite = state.supportsFavorite,
-                    isFavorited = state.isFavorited,
-                    prevRequester = prevRequester,
-                    playPauseRequester = playPauseRequester,
-                    nextRequester = nextRequester,
-                    favRequester = favRequester,
-                    onExitUp = {
-                        if (hasDuration) runCatching { seekRequester.requestFocus() }
-                    },
-                    onExitDown = {},
-                )
+                MorphAlignedBox(morph = morph) {
+                    TransportControlRow(
+                        isPlaying = state.isPlaying,
+                        supportsFavorite = state.supportsFavorite,
+                        isFavorited = state.isFavorited,
+                        prevRequester = prevRequester,
+                        playPauseRequester = playPauseRequester,
+                        nextRequester = nextRequester,
+                        favRequester = favRequester,
+                        onExitUp = {
+                            if (hasDuration) runCatching { seekRequester.requestFocus() }
+                        },
+                        onExitDown = {},
+                    )
+                }
             }
 
             // 3) Right Lyrics Column — pre-mounted when hasLyrics is true, GPU-only slide/fade
