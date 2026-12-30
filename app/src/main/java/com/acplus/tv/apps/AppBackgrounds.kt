@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import com.acplus.tv.wallpaper.Images
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -18,18 +19,12 @@ object AppBackgrounds {
     private const val MAX_W = 3840
     private const val MAX_H = 2160
     private const val MAX_BYTES = 16L * 1024 * 1024
-    private const val PAGES_TOPSHELF = "https://acplus-tv.pages.dev/topshelf"
+    private const val INDEX_URL = "https://acplus-tv.pages.dev/topshelf/index.json"
+    private const val INDEX_REFRESH_MS = 6L * 60 * 60 * 1000
 
-    private val DEFAULT_URLS: Map<String, String> = mapOf(
-        "com.cattv.tv" to "$PAGES_TOPSHELF/cattv.png",
-        "app.panda.tv" to "$PAGES_TOPSHELF/pandatv.png",
-        "app.panda.mobile" to "$PAGES_TOPSHELF/pandatv.png",
-        "com.pilipala.marcomovie" to "$PAGES_TOPSHELF/marcomovie.png",
-        "dev.margbug.mydouyin.tv" to "$PAGES_TOPSHELF/mydouyin.png",
-        "dev.margbug.mydouyin.tv.legacy" to "$PAGES_TOPSHELF/mydouyin.png",
-        "com.acplus.tv.store" to "$PAGES_TOPSHELF/store.png",
-        "com.acplus.tv.weather" to "$PAGES_TOPSHELF/weather.png",
-    )
+    @Volatile private var remoteDefaults: Map<String, String> = emptyMap()
+    @Volatile private var remoteWideDefaults: Map<String, String> = emptyMap()
+    @Volatile private var indexFetching = false
 
     var version by mutableIntStateOf(0); private set
 
@@ -47,9 +42,76 @@ object AppBackgrounds {
         appContext = context.applicationContext
         dir = File(context.cacheDir, "app-backgrounds").apply { mkdirs() }
         prefs = context.getSharedPreferences("launcher_settings", Context.MODE_PRIVATE)
+        loadCachedIndex()
         // A cleared cache leaves the URLs in preferences but no files: fetch
         // the missing ones back now, so the backgrounds are back by themselves.
         restoreMissing()
+        refreshIndexIfNeeded()
+    }
+
+    private fun indexFile() = File(dir, "topshelf-index.json")
+
+    private fun loadCachedIndex() {
+        val f = indexFile()
+        if (!f.exists()) return
+        runCatching { parseIndexJson(f.readText(Charsets.UTF_8)) }
+    }
+
+    private fun parseIndexJson(raw: String): Boolean {
+        val root = JSONObject(raw)
+        fun readMap(key: String): Map<String, String> {
+            val obj = root.optJSONObject(key) ?: return emptyMap()
+            val out = HashMap<String, String>(obj.length())
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val pkg = keys.next()
+                val u = obj.optString(pkg, "").trim()
+                if (pkg.isNotBlank() && u.isNotBlank()) out[pkg] = u
+            }
+            return out
+        }
+        val nextDefaults = readMap("topShelf")
+        val nextWide = readMap("topShelfWide")
+        val changed = nextDefaults != remoteDefaults || nextWide != remoteWideDefaults
+        remoteDefaults = nextDefaults
+        remoteWideDefaults = nextWide
+        return changed
+    }
+
+    private fun refreshIndexIfNeeded() {
+        if (!::appContext.isInitialized || indexFetching) return
+        val f = indexFile()
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < INDEX_REFRESH_MS) return
+        indexFetching = true
+        Thread {
+            try {
+                val c = URL(INDEX_URL).openConnection() as HttpURLConnection
+                runCatching { com.acplus.tv.update.LegacyUpdateTls.configure(appContext, c) }
+                c.connectTimeout = 8_000
+                c.readTimeout = 12_000
+                val body = try {
+                    if (c.responseCode !in 200..299) null
+                    else c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                } finally {
+                    c.disconnect()
+                }
+                if (!body.isNullOrBlank()) {
+                    val updated = parseIndexJson(body)
+                    val tmp = File(dir, "topshelf-index.json.tmp")
+                    runCatching {
+                        tmp.writeText(body, Charsets.UTF_8)
+                        if (!tmp.renameTo(f)) tmp.delete()
+                    }
+                    if (updated) {
+                        Handler(Looper.getMainLooper()).post { changed() }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("AerialAppBg", "refreshIndex failed: ${e.message}")
+            } finally {
+                indexFetching = false
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun fileFor(pkg: String) = File(dir, "$pkg.jpg")
@@ -57,14 +119,15 @@ object AppBackgrounds {
     private fun wideFileFor(pkg: String) = File(dir, "wide2_$pkg.jpg")
 
     fun url(pkg: String): String {
-        if (!::prefs.isInitialized) return DEFAULT_URLS[pkg] ?: ""
+        if (!::prefs.isInitialized) return remoteDefaults[pkg] ?: ""
         val key = "app_bg_url_$pkg"
-        return if (prefs.contains(key)) prefs.getString(key, "") ?: "" else DEFAULT_URLS[pkg] ?: ""
+        return if (prefs.contains(key)) prefs.getString(key, "") ?: "" else remoteDefaults[pkg] ?: ""
     }
 
     fun wideUrl(pkg: String): String {
-        if (!::prefs.isInitialized) return ""
-        return prefs.getString("app_wide_bg_url_$pkg", "") ?: ""
+        if (!::prefs.isInitialized) return remoteWideDefaults[pkg] ?: ""
+        val key = "app_wide_bg_url_$pkg"
+        return if (prefs.contains(key)) prefs.getString(key, "") ?: "" else remoteWideDefaults[pkg] ?: ""
     }
 
     fun hasCustomUrl(pkg: String): Boolean =
@@ -420,7 +483,9 @@ object AppBackgrounds {
         if (!::dir.isInitialized) return
         wideFileFor(pkg).delete()
         if (::prefs.isInitialized) {
-            prefs.edit().remove("app_wide_bg_url_$pkg").apply()
+            val edit = prefs.edit()
+            if (pkg in remoteWideDefaults) edit.putString("app_wide_bg_url_$pkg", "") else edit.remove("app_wide_bg_url_$pkg")
+            edit.apply()
         }
     }
 
@@ -430,7 +495,7 @@ object AppBackgrounds {
         dropCached(pkg)
         if (::prefs.isInitialized) {
             val edit = prefs.edit()
-            if (pkg in DEFAULT_URLS) edit.putString("app_bg_url_$pkg", "") else edit.remove("app_bg_url_$pkg")
+            if (pkg in remoteDefaults) edit.putString("app_bg_url_$pkg", "") else edit.remove("app_bg_url_$pkg")
             edit.apply()
         }
     }

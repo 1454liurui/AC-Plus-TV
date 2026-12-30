@@ -10,6 +10,8 @@ on:
     branches: [main]
     paths:
       - "website/**"
+      - "TopShelf/**"
+      - "TopShelfWide/**"
       - "scripts/sync_pages.py"
       - ".github/workflows/sync-cloudflare-pages.yml"
   workflow_dispatch:

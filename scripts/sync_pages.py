@@ -6,6 +6,7 @@
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -110,25 +111,45 @@ def main():
     shutil.rmtree(tmp_slim)
     print(f"Synced {len(index_list)} slimming device folders")
 
-    # 3.5. Copy built-in default Top Shelf wallpapers into dist/topshelf/
-    topshelf_map = {
-        "CatTV-默认版.png": "cattv.png",
-        "PandaTv-默认版.png": "pandatv.png",
-        "MarcoMovie-默认版.png": "marcomovie.png",
-        "MyDouyin-默认版.png": "mydouyin.png",
-        "应用市场-默认版.png": "store.png",
-        "天气-默认版.png": "weather.png",
+    # 3.5. Auto-index package-named default wallpapers from TopShelf/ and TopShelfWide/
+    # Any image whose filename stem is a valid Android package name (e.g. com.cattv.tv.png)
+    # is published to dist/topshelf/ or dist/topshelf-wide/ and listed in dist/topshelf/index.json.
+    pkg_re = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$")
+    img_exts = {".png", ".jpg", ".jpeg", ".webp"}
+
+    def sync_pkg_wallpapers(src_dir: str, dst_dir: str, url_prefix: str) -> dict:
+        mapping = {}
+        os.makedirs(dst_dir, exist_ok=True)
+        if not os.path.isdir(src_dir):
+            return mapping
+        for fn in sorted(os.listdir(src_dir)):
+            fp = os.path.join(src_dir, fn)
+            if not os.path.isfile(fp):
+                continue
+            stem, ext = os.path.splitext(fn)
+            if ext.lower() not in img_exts or not pkg_re.match(stem):
+                continue
+            shutil.copy2(fp, os.path.join(dst_dir, fn))
+            mapping[stem] = f"{PAGES_ORIGIN}/{url_prefix}/{fn}"
+        return mapping
+
+    ts_map = sync_pkg_wallpapers(
+        os.path.join(ROOT, "TopShelf"),
+        os.path.join(DIST, "topshelf"),
+        "topshelf",
+    )
+    ts_wide_map = sync_pkg_wallpapers(
+        os.path.join(ROOT, "TopShelfWide"),
+        os.path.join(DIST, "topshelf-wide"),
+        "topshelf-wide",
+    )
+    ts_index = {
+        "topShelf": ts_map,
+        "topShelfWide": ts_wide_map,
     }
-    ts_src = os.path.join(ROOT, "TopShelf")
-    ts_dst = os.path.join(DIST, "topshelf")
-    os.makedirs(ts_dst, exist_ok=True)
-    ts_count = 0
-    for src_name, dst_name in topshelf_map.items():
-        fp = os.path.join(ts_src, src_name)
-        if os.path.isfile(fp):
-            shutil.copy2(fp, os.path.join(ts_dst, dst_name))
-            ts_count += 1
-    print(f"Copied {ts_count} default Top Shelf wallpapers to dist/topshelf/")
+    with open(os.path.join(DIST, "topshelf", "index.json"), "w", encoding="utf-8") as f:
+        json.dump(ts_index, f, ensure_ascii=False, indent=2)
+    print(f"Indexed {len(ts_map)} TopShelf + {len(ts_wide_map)} TopShelfWide package wallpapers")
 
     # 4. Verify all files are under Cloudflare Pages 25 MiB limit
     for root, _, files in os.walk(DIST):
