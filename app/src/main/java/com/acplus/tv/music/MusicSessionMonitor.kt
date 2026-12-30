@@ -173,6 +173,9 @@ object MusicNowPlaying {
 
     // Track key of the last artwork/lyrics fetch so we don't re-fetch on simple play/pause
     private var fetchedTrackKey: String? = null
+    private var cachedMetadata: MediaMetadata? = null
+    private var cachedPlaybackState: PlaybackState? = null
+    private var cachedRatingType: Int = Rating.RATING_NONE
     private var cachedArtwork: Bitmap? = null
     private var cachedPalette: AlbumPalette = AlbumPalette()
     private var cachedLyrics: List<LyricLine> = emptyList()
@@ -186,11 +189,17 @@ object MusicNowPlaying {
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
-            mainHandler.post { syncFromActiveController() }
+            mainHandler.post {
+                cachedPlaybackState = state
+                syncFromActiveController()
+            }
         }
 
         override fun onMetadataChanged(metadata: MediaMetadata?) {
-            mainHandler.post { syncFromActiveController() }
+            mainHandler.post {
+                cachedMetadata = metadata
+                syncFromActiveController()
+            }
         }
 
         override fun onExtrasChanged(extras: android.os.Bundle?) {
@@ -246,17 +255,20 @@ object MusicNowPlaying {
         val now = SystemClock.uptimeMillis()
         val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
         val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
-        // Send directly to the target session so a paused background app (e.g. NetEase) is never woken up
-        val handled = runCatching {
-            val d = ctrl.dispatchMediaButtonEvent(down)
-            val u = ctrl.dispatchMediaButtonEvent(up)
-            d || u
-        }.getOrDefault(false)
-        if (!handled) {
-            val am = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            runCatching {
-                am.dispatchMediaKeyEvent(down)
-                am.dispatchMediaKeyEvent(up)
+        // Run Binder IPC off the main UI thread so rapid D-pad seeks / transport taps
+        // never stall Choreographer or input dispatch while the remote player buffers.
+        ioExecutor.execute {
+            val handled = runCatching {
+                val d = ctrl.dispatchMediaButtonEvent(down)
+                val u = ctrl.dispatchMediaButtonEvent(up)
+                d || u
+            }.getOrDefault(false)
+            if (!handled) {
+                val am = appContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@execute
+                runCatching {
+                    am.dispatchMediaKeyEvent(down)
+                    am.dispatchMediaKeyEvent(up)
+                }
             }
         }
     }
@@ -409,13 +421,18 @@ object MusicNowPlaying {
         return reportedPosMs to reportedUpdateMs
     }
 
+    private var lastMedia3SeekAtMs: Long = 0L
+
     fun seekBy(deltaMs: Long, targetMs: Long) {
         val cur = nowPlaying ?: return
         val ctrl = activeController
         if (ctrl != null && isMedia3Session(ctrl)) {
             // Media3 silently drops legacy TransportControls.seekTo() from non-notification
-            // controllers without throwing; dispatch standard media seek keys directly instead,
-            // and let Media3's immediate PlaybackState callback drive the exact position.
+            // controllers without throwing; dispatch standard media seek keys off the main thread
+            // with light repeat throttling so rapid taps stay crisp without flooding ExoPlayer.
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastMedia3SeekAtMs < 90L) return
+            lastMedia3SeekAtMs = now
             clearPendingSeek()
             val keyCode = if (deltaMs >= 0L) KeyEvent.KEYCODE_MEDIA_FAST_FORWARD else KeyEvent.KEYCODE_MEDIA_REWIND
             Log.i(TAG, "seekBy(delta=$deltaMs, key=$keyCode) -> pkg=${ctrl.packageName} media3=true")
@@ -467,7 +484,7 @@ object MusicNowPlaying {
         val cur = nowPlaying ?: return
         if (!cur.supportsFavorite) return
         val nextFav = !cur.isFavorited
-        val ratingType = runCatching { ctrl.ratingType }.getOrDefault(Rating.RATING_NONE)
+        val ratingType = cachedRatingType
         val rating = when (ratingType) {
             Rating.RATING_HEART -> Rating.newHeartRating(nextFav)
             Rating.RATING_THUMB_UP_DOWN -> Rating.newThumbRating(nextFav)
@@ -521,27 +538,38 @@ object MusicNowPlaying {
             (n.flags and android.app.Notification.FLAG_ONGOING_EVENT) != 0
         if (!isMusicChannel) return
 
-        // 1) Capture Notification largeIcon as direct player artwork, strictly bound to its EXTRA_TITLE
-        // so a previous song's stale notification icon can NEVER bleed onto the next/previous track.
+        // 1) Capture Notification largeIcon as fallback player artwork, strictly bound to EXTRA_TITLE.
+        // Skip entirely when artwork for this exact track is already cached, and decode/blur off the
+        // main thread so rapid seek/playback notification updates never allocate Bitmaps or stall UI.
         val ctx = appContext
         if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val largeIcon = n.getLargeIcon()
             val notifTitle = n.extras?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-            if (largeIcon != null && notifTitle.isNotBlank()) {
-                runCatching {
-                    val bmp = (largeIcon.loadDrawable(ctx) as? BitmapDrawable)?.bitmap
-                    if (bmp != null && !bmp.isRecycled && bmp.width >= 64) {
-                        notifArtworkByPkg[pkg] = NotifArt(notifTitle, bmp)
-                        mainHandler.post {
-                            val cur = nowPlaying
-                            if (cur != null && cur.packageName == pkg &&
-                                cur.title.equals(notifTitle, ignoreCase = true) &&
-                                cur.artwork !== bmp
-                            ) {
-                                cachedArtwork = bmp
-                                cachedPalette = extractPalette(bmp)
-                                frostedBackdrop = buildFrostedPaletteBitmap(cachedPalette)
-                                nowPlaying = cur.copy(artwork = bmp, palette = cachedPalette)
+            val curSnap = nowPlaying
+            val alreadyHasArtForTrack =
+                (curSnap != null && curSnap.packageName == pkg && curSnap.title.equals(notifTitle, ignoreCase = true) && curSnap.artwork != null) ||
+                    (notifArtworkByPkg[pkg]?.let { it.title.equals(notifTitle, ignoreCase = true) && !it.bitmap.isRecycled } == true)
+            if (!alreadyHasArtForTrack && notifTitle.isNotBlank()) {
+                val largeIcon = n.getLargeIcon()
+                if (largeIcon != null) {
+                    ioExecutor.execute {
+                        runCatching {
+                            val bmp = (largeIcon.loadDrawable(ctx) as? BitmapDrawable)?.bitmap
+                            if (bmp != null && !bmp.isRecycled && bmp.width >= 64) {
+                                notifArtworkByPkg[pkg] = NotifArt(notifTitle, bmp)
+                                val pal = extractPalette(bmp)
+                                val frost = buildFrostedPaletteBitmap(pal)
+                                mainHandler.post {
+                                    val cur = nowPlaying
+                                    if (cur != null && cur.packageName == pkg &&
+                                        cur.title.equals(notifTitle, ignoreCase = true) &&
+                                        cur.artwork == null
+                                    ) {
+                                        cachedArtwork = bmp
+                                        cachedPalette = pal
+                                        frostedBackdrop = frost
+                                        nowPlaying = cur.copy(artwork = bmp, palette = pal)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1041,6 +1069,9 @@ object MusicNowPlaying {
             detachController()
             activeController = chosen
             runCatching { chosen.registerCallback(controllerCallback, mainHandler) }
+            cachedMetadata = runCatching { chosen.metadata }.getOrNull()
+            cachedPlaybackState = runCatching { chosen.playbackState }.getOrNull()
+            cachedRatingType = runCatching { chosen.ratingType }.getOrDefault(Rating.RATING_NONE)
             val initialExtras = readSessionExtras(chosen)
             if (hasLyricExtraKey(initialExtras)) {
                 lyricCapableTokens.add(chosen.sessionToken)
@@ -1053,6 +1084,10 @@ object MusicNowPlaying {
             }
             return
         }
+        cachedPlaybackState = runCatching { chosen.playbackState }.getOrNull()
+        if (cachedMetadata == null) {
+            cachedMetadata = runCatching { chosen.metadata }.getOrNull()
+        }
         syncFromActiveController()
     }
 
@@ -1061,6 +1096,9 @@ object MusicNowPlaying {
             runCatching { it.unregisterCallback(controllerCallback) }
         }
         activeController = null
+        cachedMetadata = null
+        cachedPlaybackState = null
+        cachedRatingType = Rating.RATING_NONE
     }
 
     private fun readSessionExtras(ctrl: MediaController): android.os.Bundle? {
@@ -1116,8 +1154,8 @@ object MusicNowPlaying {
 
     private fun syncFromActiveController() {
         val ctrl = activeController ?: return
-        val pb = ctrl.playbackState
-        val meta = ctrl.metadata
+        val pb = cachedPlaybackState
+        val meta = cachedMetadata
         val pkg = ctrl.packageName
 
         if (pb != null && (pb.state == PlaybackState.STATE_STOPPED || pb.state == PlaybackState.STATE_NONE)) {
@@ -1186,24 +1224,33 @@ object MusicNowPlaying {
 
         val trackKey = "$pkg|$title|$artist"
         val isNewTrack = trackKey != fetchedTrackKey
-        val liveExtras = readSessionExtras(ctrl)
+        val liveExtras = if (isNewTrack) readSessionExtras(ctrl) else null
         if (hasLyricExtraKey(liveExtras)) {
             lyricCapableTokens.add(ctrl.sessionToken)
             lyricCapablePkgs.add(pkg)
         }
         val playerProvidesLyrics = ctrl.sessionToken in lyricCapableTokens || pkg in lyricCapablePkgs
 
-        // Extract inline bitmap if MediaMetadata already includes one, or title-matched Notification largeIcon
-        val matchedNotifArt = notifArtworkByPkg[pkg]
-            ?.takeIf { it.title.equals(title, ignoreCase = true) && !it.bitmap.isRecycled }
-            ?.bitmap
-        val inlineArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-            ?: matchedNotifArt
-        val artUri = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_ART_URI)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+        // Only decode inline MediaMetadata Bitmap on a new track or when artwork is still missing,
+        // avoiding repeated large Bitmap copies on every PlaybackState tick.
+        val inlineArt = if (isNewTrack || cachedArtwork == null) {
+            val matchedNotifArt = notifArtworkByPkg[pkg]
+                ?.takeIf { it.title.equals(title, ignoreCase = true) && !it.bitmap.isRecycled }
+                ?.bitmap
+            meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+                ?: matchedNotifArt
+        } else {
+            null
+        }
+        val artUri = if (isNewTrack) {
+            meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+        } else {
+            null
+        }
 
         if (isNewTrack) {
             clearPendingSeek()
@@ -1267,7 +1314,7 @@ object MusicNowPlaying {
             }?.first
         }
 
-        val ratingType = runCatching { ctrl.ratingType }.getOrDefault(Rating.RATING_NONE)
+        val ratingType = cachedRatingType
         val actions = pb?.actions ?: 0L
         val supportsFavorite = (actions and PlaybackState.ACTION_SET_RATING) != 0L &&
             (ratingType == Rating.RATING_HEART || ratingType == Rating.RATING_THUMB_UP_DOWN)
