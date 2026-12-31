@@ -717,10 +717,11 @@ fun HomeScreen(
             !Wallpapers.moves() && !Wallpapers.isTrending() &&
             !shelfOverlayHidden && !vm.screensaverVisible && moving == null && !inGrid &&
             Weather.hasPageData && !Weather.pageKeyMissing
-        val musicShelfVisible = TopShelfContent.shelfEnabled(appContext) &&
+        val musicStageActive = TopShelfContent.shelfEnabled(appContext) &&
             inDockRow && focusedKey != null && MusicNowPlaying.isActiveFor(focusedKey) &&
             !Wallpapers.moves() && !Wallpapers.isTrending() &&
-            !shelfOverlayHidden && !vm.screensaverVisible && moving == null && !inGrid
+            !shelfOverlayHidden && moving == null && !inGrid
+        val musicShelfVisible = musicStageActive && !vm.screensaverVisible
         val focusedFolderId = if (inDockRow) apps.getOrNull(focusedIndex)?.folder?.id else null
         val focusedFolderApps = remember(focusedFolderId, vm.folderApps) {
             focusedFolderId?.let { vm.folderApps[it] }.orEmpty()
@@ -938,8 +939,13 @@ fun HomeScreen(
             LaunchedEffect(clip) { Wallpapers.showClipGlass(clip) }
             val clipGlass = Wallpapers.clipGlass?.takeIf { it.first == clip }?.second
             HomeBackground(
-                backdrop = if (inDockRow && !shelfCardsData) focusBgShown ?: (Wallpapers.backdrop ?: ambientApp?.art?.backdrop)
-                    else Wallpapers.backdrop ?: ambientApp?.art?.backdrop,
+                backdrop = when {
+                    musicStageActive -> MusicNowPlaying.frostedBackdrop
+                    inDockRow && !shelfCardsData -> focusBgShown
+                        ?: if (focusedKey?.let { AppBackgrounds.has(it) } == true) null
+                        else (Wallpapers.backdrop ?: ambientApp?.art?.backdrop)
+                    else -> Wallpapers.backdrop ?: ambientApp?.art?.backdrop
+                },
                 middle = if (Wallpapers.moves()) { {} } else { {
                     val shelfPlateTop = if (AerialSettings.homePlate) metrics.topRowY - PlatePadV else metrics.topRowY - 8.dp
                     LaunchedEffect(shelfPlateTop) { shelfHost.shelf.setPlateTop(shelfPlateTop.value) }
@@ -1063,7 +1069,7 @@ fun HomeScreen(
                     }
                 },
                 frosted = when {
-                    musicShelfVisible && MusicNowPlaying.frostedBackdrop != null -> MusicNowPlaying.frostedBackdrop
+                    musicStageActive && MusicNowPlaying.frostedBackdrop != null -> MusicNowPlaying.frostedBackdrop
                     inDockRow && !shelfCardsData -> focusBgFrostedShown ?: Wallpapers.frosted.takeIf { Wallpapers.backdrop != null }
                     else -> Wallpapers.frosted.takeIf { Wallpapers.backdrop != null }
                 },
