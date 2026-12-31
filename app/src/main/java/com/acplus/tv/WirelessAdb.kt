@@ -98,6 +98,7 @@ object WirelessAdb {
         val app = context.applicationContext
         val mgr = getManager(app)
         return try {
+            try { mgr.disconnect() } catch (_: Exception) {}
             var ok = mgr.connectTls(app, timeoutMs)
             if (!ok) {
                 // Fallback: explicitly discover `_adb-tls-connect._tcp.` via NsdManager and connect to 127.0.0.1:port
@@ -117,7 +118,16 @@ object WirelessAdb {
                         val out = ByteArrayOutputStream()
                         val buf = ByteArray(4096)
                         while (true) {
-                            val n = input.read(buf)
+                            val n = try {
+                                input.read(buf)
+                            } catch (e: IOException) {
+                                // libadb-android's AdbStream.read() throws IOException("Stream closed.")
+                                // instead of returning -1 when adbd sends CLSE after a command exits.
+                                if (stream.isClosed || e.message?.contains("Stream closed", ignoreCase = true) == true) {
+                                    break
+                                }
+                                throw e
+                            }
                             if (n <= 0) break
                             if (out.size() + n > 1024 * 1024) throw IOException("ADB output too large")
                             out.write(buf, 0, n)
